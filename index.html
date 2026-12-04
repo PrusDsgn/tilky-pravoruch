@@ -23,7 +23,8 @@ aside::-webkit-scrollbar{display:none}
   -webkit-mask:radial-gradient(circle at 0 var(--py),#0000 15.5px,#000 16px) left/51% 100% no-repeat,radial-gradient(circle at 100% var(--py),#0000 15.5px,#000 16px) right/51% 100% no-repeat;
   mask:radial-gradient(circle at 0 var(--py),#0000 15.5px,#000 16px) left/51% 100% no-repeat,radial-gradient(circle at 100% var(--py),#0000 15.5px,#000 16px) right/51% 100% no-repeat}
 .lbl{font:400 11px var(--mono);color:var(--mute);letter-spacing:.02em}
-.rail{display:grid;grid-template-columns:auto 1fr auto 1fr auto;align-items:center;gap:6px}
+.rail{display:grid;grid-template-columns:minmax(0,1fr) 20px minmax(0,1fr);align-items:center;column-gap:6px}
+.rail .side{display:flex;align-items:center;gap:6px}.rail .side i{flex:1}
 :root{--sep:1.5px dotted #999}
 .rail i{display:block;border-top:var(--sep)}.dot{width:8px;height:8px;border-radius:50%;border:1.5px solid #555}.dot.f{background:#555}
 .rail svg{width:20px;height:20px;display:block}
@@ -80,9 +81,9 @@ button:focus-visible,textarea:focus-visible{outline:2px solid var(--lime);outlin
   <div class="ttl"><span>Квиток 001</span><span>Тільки праворуч</span></div>
   <div class="tk">
     <div class="rail">
-      <span class="lbl">ЗВІДКИ<span class="dot"></span></span><i></i>
+      <span class="side"><span class="lbl">ЗВІДКИ<span class="dot"></span></span><i></i></span>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z" fill="#111"/></svg>
-      <i></i><span class="lbl"><span class="dot f"></span>КУДИ</span>
+      <span class="side"><i></i><span class="lbl"><span class="dot f"></span>КУДИ</span></span>
     </div>
     <div class="od">
       <div class="fld"><textarea id="a" rows="2" placeholder="Адреса або координати" autocomplete="off" spellcheck="false" aria-label="Звідки">На Нивах 11, Львів</textarea><div class="sug" id="sa"></div><div class="nm" id="na">Вулиця, номер, місто</div></div>
