@@ -66,7 +66,9 @@ class Roads(osmium.SimpleHandler):
         self.ids = []        # OSM id кожної дороги у self.ways
         self.rels = []
         self.report = []     # шляхи, які закрито або зроблено односторонніми через обмеження доступу
-        self.via_way = 0     # заборони поворотів через дорогу (не через вузол) — поки не враховуємо
+        self.via_way = []    # заборони поворотів через дорогу (не через вузол) — поки не враховуємо
+        self.lanes = []      # шляхи зі смугами для громадського транспорту (bus:lanes, psv:lanes, …)
+        self.names = {}      # OSM id → назва, для звіту
 
     def relation(self, r):
         t = r.tags
@@ -89,7 +91,7 @@ class Roads(osmium.SimpleHandler):
         if fr and to and isinstance(via, int):
             self.rels.append((fr, via, to, 1 if kind.startswith('only_') else 0))
         elif via == 'way':
-            self.via_way += 1
+            self.via_way.append((r.id, kind, fr, to, [m.ref for m in r.members if m.role == 'via']))
 
     def way(self, w):
         t = w.tags
@@ -100,6 +102,12 @@ class Roads(osmium.SimpleHandler):
             return
         f, b = car_dirs(t)
         tags = {x.k: x.v for x in t}
+        self.names[w.id] = tags.get('name') or '?'
+        pt = sorted(k for k in tags if any(x in ('bus', 'psv', 'lanes') for x in k.split(':')) and k not in ('lanes',))
+        if any(x in k for k in pt for x in ('bus', 'psv')):
+            n0 = next((n for n in w.nodes if n.location.valid()), None)
+            self.lanes.append((tags.get('name') or '?', w.id, f'{n0.location.lat:.5f},{n0.location.lon:.5f}' if n0 else '',
+                               ' '.join(f'{k}={tags[k]}' for k in pt)))
         # у звіт — лише те, що змінили нові правила: заборони в один бік і «лише громадський транспорт»
         # (звичайні access=no/private, яких тисячі, відкидались і раніше)
         old = {k: v for k, v in tags.items() if k in ACCESS or k == 'oneway'}
@@ -181,7 +189,12 @@ def build(src, dst, bbox):
     with open(dst, 'w', encoding='utf-8') as f:
         json.dump(data, f, ensure_ascii=False, separators=(',', ':'))
     print(f'ways={len(r.ways)} nodes={len(lat)} names={len(names)} restrictions={len(rest)//4} -> {dst}')
-    print(f'заборон поворотів через дорогу (не враховано): {r.via_way}')
+    print(f'заборон поворотів через дорогу (не враховано): {len(r.via_way)}')
+    for rid, kind, fr, to, via in r.via_way:
+        print(f'  relation {rid}: {kind} з «{r.names.get(fr, fr)}» (way {fr}) через way {via} на «{r.names.get(to, to)}» (way {to})')
+    print(f'шляхів зі смугами/доступом для громадського транспорту: {len(r.lanes)}')
+    for name, wid, at, tags in sorted(r.lanes):
+        print(f'  {name} (way {wid}, {at}): {tags}')
     print(f'шляхів, закритих або односторонніх через обмеження доступу: {len(r.report)}')
     for name, wid, what, tags in sorted(r.report):
         print(f'  {name} (way {wid}): {what} — {tags}')
