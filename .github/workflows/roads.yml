@@ -55,8 +55,14 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/roads-lviv.json
-          if git diff --cached --quiet; then echo "Без змін"; exit 0; fi
-          git commit -m "Оновлено дані доріг Львова"
-          for i in 1 2 3; do git pull --rebase -q origin main && git push && exit 0; sleep 5; done
+          cp data/roads-lviv.json /tmp/roads-lviv.json
+          # файл щоразу збирається заново, тож при паралельних змінах просто кладемо свіжий поверх актуальної гілки
+          for i in 1 2 3; do
+            git fetch -q --depth=1 origin main && git reset -q --hard origin/main
+            cp /tmp/roads-lviv.json data/roads-lviv.json
+            git add data/roads-lviv.json
+            if git diff --cached --quiet; then echo "Без змін"; exit 0; fi
+            git commit -q -m "Оновлено дані доріг Львова" && git push -q origin HEAD:main && exit 0
+            sleep 5
+          done
           exit 1
