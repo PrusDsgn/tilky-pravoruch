@@ -64,9 +64,18 @@ button:focus-visible,textarea:focus-visible{outline:2px solid var(--lime);outlin
 .fld.r .sug{left:auto}
 .sug button:last-child{border-bottom:0}.sug:empty{display:none}.sug button{display:block;width:100%;text-align:left;background:#fff;color:var(--ink);border:0;border-bottom:var(--sep);font:500 15px var(--cond);padding:10px 12px;cursor:pointer}
 .sug button:hover,.sug button:focus{background:var(--lime)}.sug small{display:block;font:400 10px var(--mono);color:var(--mute)}
-#steps{background:#fff;border-radius:24px;padding:12px 16px;color:#222;font:400 12px/1.5 var(--mono)}#steps:empty{display:none}
-#steps ol{padding-left:2.2em;margin:6px 0}#steps li{margin:5px 0}#steps li::marker{color:#111;font-weight:500}
-#steps p{color:#888;font-size:11px}
+#steps{background:#fff;border-radius:16px;color:#222;font:400 12px/1.5 var(--mono)}#steps:empty{display:none}
+#steps summary{list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:14px 16px;font:500 16px var(--cond);color:var(--ink)}
+#steps summary::-webkit-details-marker{display:none}
+#steps summary small{font:400 11px var(--mono);color:var(--mute)}
+#steps summary svg{width:20px;height:20px;flex:none;transition:transform .2s}
+#steps details[open] summary svg{transform:rotate(180deg)}
+#steps summary:focus-visible{outline:2px solid var(--lime);outline-offset:-2px;border-radius:16px}
+#steps ol{list-style:none;counter-reset:st;margin:0;padding:0 16px;border-top:var(--sep)}
+#steps li{counter-increment:st;display:grid;grid-template-columns:2.2em 1fr;padding:9px 0;border-bottom:var(--sep)}
+#steps li:last-child{border-bottom:0}
+#steps li::before{content:counter(st);color:#111;font-weight:500}
+#steps p{color:#888;font-size:11px;margin:0;padding:10px 16px 14px;border-top:var(--sep)}
 #map{position:fixed;inset:0;background:#d9d9d9}
 .tiles{filter:grayscale(1) contrast(1.15) brightness(1.05)}
 .pin{width:26px;height:26px;background:var(--lime);display:grid;place-items:center}
@@ -115,7 +124,15 @@ const $=id=>document.getElementById(id);
 const st=t=>{$('st').textContent=t;if(busy){const m=/Завантажую дороги Львова|Завантажую дороги: \d+\/\d+|Завантажую дороги… [\d.]+ МБ|Завантажую|Шукаю адресу|Рахую|повтор через \d+ с/.exec(t);if(m)$('go').querySelector('.lab').textContent=m[0].replace(/^Завантажую$/,'Завантажую дороги').replace(/^Шукаю адресу$/,'Шукаю адресу').replace(/^Рахую$/,'Рахую маршрут')}};
 var busy=false;
 const map=L.map('map',{zoomControl:false}).setView([49.842,24.06],12);L.control.zoom({position:'bottomright'}).addTo(map);
-L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,opacity:.75,className:'tiles',attribution:'Tiles © Esri · Дороги © OpenStreetMap'}).addTo(map);
+// Підкладка: свіжа мапа OpenStreetMap (оновлюється за хвилини після правок, тож нові дороги 2026 є).
+// Сервери OSM віддають плитки лише сайтам (з адресою https), тому для локального файлу — Esri,
+// і на Esri ж перемикаємось, якщо OSM почне відмовляти.
+const ESRI=['https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,opacity:.75,className:'tiles',attribution:'Tiles © Esri · Дороги © OpenStreetMap'}];
+let base;
+if(/^https?:/.test(location.protocol)){
+  base=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,opacity:.75,className:'tiles',attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(map);
+  let fails=0;base.on('tileerror',()=>{if(++fails===4){map.removeLayer(base);base=L.tileLayer(...ESRI).addTo(map);base.bringToBack()}});
+}else base=L.tileLayer(...ESRI).addTo(map);
 const cv=L.canvas({padding:.5});let roads=null;
 function drawRoads(d){
   if(roads)map.removeLayer(roads);roads=L.layerGroup();
@@ -417,8 +434,10 @@ async function run(){
     routePts=pts;drawRoute();const as=document.querySelector('aside'),wide=innerWidth>600;map.fitBounds(L.latLngBounds(pts),wide?{paddingTopLeft:[as.offsetWidth+80,40],paddingBottomRight:[40,40]}:{paddingTopLeft:[20,Math.min(as.offsetHeight+24,innerHeight*.6)],paddingBottomRight:[20,20]});
     const r=describe(g,p),rights=r.steps.filter(x=>/^Праворуч|кільце/.test(x.txt)).length;
     $('vD').textContent=km(r.total);$('vT').textContent='~'+Math.round(r.time/60)+' хв';$('vR').textContent=rights;
-    $('steps').innerHTML='<ol>'+
-      r.steps.map(x=>`<li>${x.d!=null?'Через '+km(x.d)+': ':''}${esc(x.txt)}</li>`).join('')+'</ol><p style="font-size:13px;color:#555">Дані OpenStreetMap. Заборони поворотів і ремонти не враховано, тож стеж за знаками.</p>';
+    // Список кроків ховається в дроп-даун; стан (відкрито/закрито) зберігається між маршрутами
+    const wasOpen=$('steps').querySelector('details')?.open??true;
+    $('steps').innerHTML=`<details${wasOpen?' open':''}><summary><span>Кроки маршруту <small>${r.steps.length}</small></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6z" fill="#111"/></svg></summary><ol>`+
+      r.steps.map(x=>`<li><span>${x.d!=null?'Через '+km(x.d)+': ':''}${esc(x.txt)}</span></li>`).join('')+'</ol><p>Дані OpenStreetMap. Заборони поворотів і ремонти не враховано, тож стеж за знаками.</p></details>';
     const nmA=pos('a')&&found.a&&found.a.q===$('a').value.trim()?found.a.name:'старт',nmB=found.b&&found.b.q===$('b').value.trim()?found.b.name:'фініш';
     st(nmA+' → '+nmB+'. Лівих поворотів і розворотів немає ('+timing+').'+mode.n);
   }catch(e){st(e.message)}
