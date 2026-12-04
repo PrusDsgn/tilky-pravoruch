@@ -65,5 +65,20 @@ function say(i,step,dist,speed,said,then=[]){
   if(dist<=300){if(said.has(i+':far'))return null;mark(':far');return'Через '+round(dist)+' метрів '+body}
   return null}
 
-return{prep,snap,next,offRoute,say,dist};
+// ── Напрямок камери ──
+function bear(a,b){const y=Math.sin(rad(b[1]-a[1]))*Math.cos(rad(b[0])),x=Math.cos(rad(a[0]))*Math.sin(rad(b[0]))-Math.sin(rad(a[0]))*Math.cos(rad(b[0]))*Math.cos(rad(b[1]-a[1]));return(Math.atan2(y,x)*180/Math.PI+360)%360}
+function pointAt(rt,s){const P=rt.pts,C=rt.cum;s=Math.max(0,Math.min(rt.total,s));let i=1;while(i<P.length-1&&C[i]<s)i++;
+  const k=(s-C[i-1])/((C[i]-C[i-1])||1);return[P[i-1][0]+(P[i][0]-P[i-1][0])*k,P[i-1][1]+(P[i][1]-P[i-1][1])*k]}
+// Куди дивиться камера: на ходу (> 2 м/с) — курс GPS; повільно — напрямок маршруту на 30 м уперед
+// (перед поворотом камера вже дивиться за нього); без прив'язки — напрямок останнього руху (від 8 м);
+// стоїмо — попередній. last — {deg, ll} з минулого разу.
+function course(rt,f,fix,last){
+  if(fix.heading!=null&&fix.speed>2)return fix.heading;
+  if(f&&f.ok)return bear(pointAt(rt,f.s),pointAt(rt,f.s+30));
+  if(last&&fix.ll&&dist(last.ll,fix.ll)>=8)return bear(last.ll,fix.ll);
+  return last?last.deg:0}
+// Плавний поворот: частка k шляху від a до b найкоротшою дугою (через 0°, а не через 180°)
+function turnToward(a,b,k){return(a+(((b-a+540)%360)-180)*k+360)%360}
+
+return{prep,snap,next,offRoute,say,course,turnToward,pointAt,dist};
 });

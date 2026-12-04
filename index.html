@@ -147,7 +147,7 @@ button:focus-visible,textarea:focus-visible{outline:2px solid var(--lime);outlin
 .pk-m{display:block;margin-top:3px;font:400 11px/1.4 var(--mono);color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pk-m.on{color:var(--ink);font-size:12px;font-weight:500}
 /* зум і «моє місце» — справа над шторкою, їдуть разом із нею */
-.m .fab{display:flex;flex-direction:column;gap:8px;position:fixed;z-index:1001;right:max(12px,env(safe-area-inset-right));bottom:0;transform:translate3d(0,-160px,0);transition:transform .34s cubic-bezier(.2,.8,.2,1),opacity .2s;filter:drop-shadow(0 2px 6px rgba(0,0,0,.16))}
+.m .fab{display:flex;flex-direction:column;align-items:flex-end;gap:8px;position:fixed;z-index:1001;right:max(12px,env(safe-area-inset-right));bottom:0;transform:translate3d(0,-160px,0);transition:transform .34s cubic-bezier(.2,.8,.2,1),opacity .2s;filter:drop-shadow(0 2px 6px rgba(0,0,0,.16))}
 .m .fab.off{opacity:0;pointer-events:none}
 .fab button{width:44px;height:44px;display:grid;place-items:center;background:#fff;color:var(--ink);border:1.5px solid rgba(0,0,0,.3);border-radius:8px;font:400 26px/1 var(--cond);padding:0;cursor:pointer;-webkit-tap-highlight-color:transparent}
 .fab .zm{display:flex;flex-direction:column;background:#fff;border:1.5px solid rgba(0,0,0,.3);border-radius:8px;overflow:hidden}
@@ -181,6 +181,13 @@ button:focus-visible,textarea:focus-visible{outline:2px solid var(--lime);outlin
 .carmk{width:30px;height:30px;background:var(--ink);display:grid;place-items:center;box-shadow:0 0 0 2px #fff}
 .carmk svg{width:22px;height:22px;display:block}
 .carmk.lost{background:#777}
+/* «До авто»: з'являється, коли посунув мапу в навігації; чорна з лаймом, як «Прокласти» */
+.fab .rc{width:auto;padding:0 14px 0 10px;gap:6px;display:flex;align-items:center;background:var(--ink);color:var(--lime);border-color:var(--ink);font:500 16px var(--cond)}
+.fab .rc svg{width:20px;height:20px}
+.fab .rc[hidden]{display:none}
+.nav #geo2{display:none}
+html:not(.m).nav .fab{display:flex;flex-direction:column;align-items:flex-end;position:fixed;z-index:1001;right:12px;bottom:120px}
+html:not(.m) .fab .zm,html:not(.m) #geo2{display:none}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -226,6 +233,7 @@ button:focus-visible,textarea:focus-visible{outline:2px solid var(--lime);outlin
 </aside>
 <div id="navbar" role="status" aria-live="polite" hidden><div class="nv-ic" id="nvIc"></div><div class="nv-tx"><b id="nvD"></b><span id="nvS"></span></div></div>
 <div class="fab" id="fab">
+  <button type="button" id="recenter" class="rc" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 4.5 20.29l.71.71L12 18l6.79 3 .71-.71z" fill="#c8ff00"/></svg>До авто</button>
   <button type="button" id="geo2" aria-label="Моє місцезнаходження як старт" title="Моє місцезнаходження"><span class="material-symbols-outlined" aria-hidden="true">my_location</span></button>
   <div class="zm"><button type="button" id="zin" aria-label="Наблизити">+</button><button type="button" id="zout" aria-label="Віддалити">−</button></div>
 </div>
@@ -527,9 +535,9 @@ async function run(){
     routeTime=r.time;
     routed={a:$('a').value.trim(),b:$('b').value.trim(),txt:km(r.total)+' · ~'+Math.round(r.time/60)+' хв'+(nL?' · '+wL:'')};peekSync();
     // Телефон: шторка згортається з підсумком, маршрут вписується над нею. Десктоп — як було.
-    if(isM()){setSheet('peek');map.fitBounds(boundsOf(pts),{padding:{top:V.st+32,left:24,right:24+V.sr,bottom:V.peek+20}})}
+    if(isM()){setSheet('peek');map.fitBounds(boundsOf(pts),{pitch:0,padding:{top:V.st+32,left:24,right:24+V.sr,bottom:V.peek+20}})}
     else{const rc=sh.getBoundingClientRect(),wide=rc.width<innerWidth*.6;
-      map.fitBounds(boundsOf(pts),{padding:wide?{top:40,left:rc.right+40,right:40,bottom:40}:{top:Math.min(rc.height+24,innerHeight*.6),left:20,right:20,bottom:20}})}
+      map.fitBounds(boundsOf(pts),{pitch:0,padding:wide?{top:40,left:rc.right+40,right:40,bottom:40}:{top:Math.min(rc.height+24,innerHeight*.6),left:20,right:20,bottom:20}})}
     return true;
   }catch(e){st(e.message)}
 }
@@ -538,6 +546,7 @@ $('steps').addEventListener('click',e=>{const li=e.target.closest('li[data-i]');
   $('steps').querySelectorAll('li.on').forEach(x=>x.classList.remove('on'));li.classList.add('on');
   if(stepMk)stepMk.remove();
   stepMk=pin(s.at,'<div class="stepmk"></div>');
+  if(nav){nav.follow=false;$('recenter').hidden=false}
   if(isM())setSheet('peek');focusPt(s.at,16)});
 $('steps').addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.matches('li[data-i]')){e.preventDefault();e.target.click()}});
 // Центрує точку у видимій частині мапи: над шторкою на телефоні, праворуч від квитка на десктопі
@@ -574,13 +583,15 @@ async function wakeOn(){if(!nav||wake||document.visibilityState!=='visible')retu
 function wakeOff(){if(wake){wake.release().catch(()=>{});wake=null}}
 function navStart(){if(!routePts||nav)return;
   if(!navigator.geolocation){st('Геолокація недоступна в цьому браузері');return}
-  nav={rt:NV.prep(routePts,curSteps),prev:null,off:{n:0},car:null,seen:false,hd:0,box:[$('vD').textContent,$('vT').textContent]};
+  nav={rt:NV.prep(routePts,curSteps),prev:null,off:{n:0},car:null,seen:false,hd:0,last:null,cam:null,at:null,follow:true,box:[$('vD').textContent,$('vT').textContent]};
   root.classList.add('nav');plate('car','Шукаю GPS…',GPS_HINT);
   $('pkA').textContent=routed?routed.txt:'';$('pkM').textContent=GPS_HINT;$('pkM').classList.remove('on');
   peekSync();if(isM())setSheet('peek');
   nav.watch=navigator.geolocation.watchPosition(onFix,onGeoErr,{enableHighAccuracy:true,maximumAge:0,timeout:20000});wakeOn()}
 function navStop(){if(!nav)return;navigator.geolocation.clearWatch(nav.watch);wakeOff();if(nav.car)nav.car.remove();setData('acc',EMPTY);
-  $('vD').textContent=nav.box[0];$('vT').textContent=nav.box[1];nav=null;root.classList.remove('nav');$('navbar').hidden=true;peekSync()}
+  $('vD').textContent=nav.box[0];$('vT').textContent=nav.box[1];nav=null;root.classList.remove('nav');$('navbar').hidden=true;$('recenter').hidden=true;
+  // мапа назад рівна: без нахилу, повороту й відступів камери
+  map.setPadding({top:0,bottom:0,left:0,right:0});map.easeTo({pitch:0,bearing:0,duration:600});peekSync()}
 function onGeoErr(e){if(!nav)return;
   if(e.code===1)plate('car','Немає доступу до геолокації','Дозволь геолокацію для цього сайту в налаштуваннях браузера');
   else if(nav.prev==null)plate('car','Немає сигналу GPS','Чекаю на позицію… '+GPS_HINT)}
@@ -593,8 +604,9 @@ function onFix(p){if(!nav)return;const c=p.coords,fix={ll:[c.latitude,c.longitud
   const f=NV.snap(nav.rt,fix,nav.prev);if(f.ok)nav.prev=f.s;
   nav.off=NV.offRoute(nav.off,{off:f.off,acc:fix.acc});
   const on=f.ok&&!nav.off.out,ll=on?f.ll:fix.ll;
-  // напрямок стрілки: курс GPS, коли їдемо; інакше — напрямок відрізка маршруту під авто
-  nav.hd=fix.heading!=null&&fix.speed>2?fix.heading:f.ok?bear(nav.rt.pts[f.seg],nav.rt.pts[f.seg+1]):nav.hd;
+  // напрямок (стрілка й камера): курс GPS на ходу; повільно — маршрут на 30 м уперед; без прив'язки — останній рух
+  nav.hd=NV.course(nav.rt,f,fix,nav.last);
+  if(!nav.last||NV.dist(nav.last.ll,fix.ll)>=8)nav.last={deg:nav.hd,ll:fix.ll};else nav.last.deg=nav.hd;
   if(!nav.car){const el=document.createElement('div');el.className='carmk';el.innerHTML=ICON.car;nav.car=new maplibregl.Marker({element:el}).setLngLat(LL(ll)).addTo(map)}
   nav.car.setLngLat(LL(ll));carTurn();nav.car.getElement().classList.toggle('lost',!on);accCircle(fix.ll,fix.acc);
   if(nav.off.out)plate('car','Ти не на маршруті','Повернись на маршрут');
@@ -604,10 +616,18 @@ function onFix(p){if(!nav)return;const c=p.coords,fix={ll:[c.latitude,c.longitud
     else plate(m.ic,'Через '+fmtD(n.dist)+' '+m.a,m.st+(f.ok?'':' · слабкий сигнал'));
     const rem=Math.max(0,nav.rt.total-nav.prev),min=Math.max(1,Math.round(routeTime*rem/nav.rt.total/60));
     $('pkA').textContent=km(rem)+' · ~'+min+' хв';$('vD').textContent=km(rem);$('vT').textContent='~'+min+' хв'}
-  // камера (поки просто): перше зчитування — наблизити до авто; далі — не дати авто вийти з кадру
-  if(!nav.seen){nav.seen=true;focusPt(ll,16)}
-  else{const q=map.project(LL(ll)),W=map.getContainer().clientWidth,Hh=map.getContainer().clientHeight,bot=isM()?Hh-V.peek:Hh,lft=isM()?0:sh.getBoundingClientRect().right;
-    if(q.x<lft+W*.1||q.x>W*.9||q.y<Hh*.15||q.y>bot-40)focusPt(ll,map.getZoom())}}
+  nav.at=ll;if(nav.follow)follow();nav.seen=true}
+// Камера за авто: центр на авто, мапа повернута за напрямком, нахил 45°, авто в нижній третині
+// (відступ зверху на ~45% видимої мапи; на телефоні знизу — шторка, на десктопі зліва — квиток).
+// Перше зчитування — наближаємо до 16; далі зум лишається той, який обрав водій.
+function camPad(){const W=map.getContainer().clientWidth,Hh=map.getContainer().clientHeight;
+  if(isM())return{top:Math.round((Hh-V.peek)*.45),bottom:V.peek,left:0,right:0};
+  const r=sh.getBoundingClientRect();return{top:Math.round(Hh*.4),bottom:0,left:r.width<W*.6?Math.round(r.right):0,right:0}}
+function follow(){nav.cam=nav.cam==null?nav.hd:NV.turnToward(nav.cam,nav.hd,.6);
+  map.easeTo({center:LL(nav.at),bearing:nav.cam,pitch:45,padding:camPad(),duration:nav.seen?900:800,...(nav.seen?{easing:t=>t}:{zoom:16})})}
+// Посунув мапу — камера більше не стежить, з'являється «До авто»
+map.on('dragstart',e=>{if(nav&&nav.follow&&e.originalEvent){nav.follow=false;$('recenter').hidden=false}});
+$('recenter').onclick=()=>{if(!nav)return;nav.follow=true;$('recenter').hidden=true;if(nav.at){nav.seen=true;follow()}};
 $('navB').onclick=$('nav2').onclick=()=>nav?navStop():navStart();
 // Після повернення на вкладку GPS міг стояти на паузі — кажемо про це, доки не прийде нова позиція
 document.addEventListener('visibilitychange',()=>{if(nav&&document.visibilityState==='visible'){$('nvS').textContent='GPS був на паузі — оновлюю позицію';wakeOn()}});

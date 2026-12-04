@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import Nav from '../nav.js';
 
-const {prep, snap, next, offRoute, say} = Nav;
+const {prep, snap, next, offRoute, say, course, turnToward} = Nav;
 
 // Точки в метрах від умовного центру (схід, північ) → [lat, lon]
 const O = [49.84, 24.03];
@@ -164,6 +164,30 @@ test('голос: фініш', () => {
   const said = new Set();
   assert.equal(say(4, {txt: 'Фініш'}, 250, 10, said), 'Через 250 метрів фініш');
   assert.equal(say(4, {txt: 'Фініш'}, 20, 10, said), 'Ви на місці');
+});
+
+// ── Напрямок камери ──
+const eastThenNorth = () => prep([at(0, 0), at(100, 0), at(100, 200)], [{txt: 'Рушай'}, {d: 300, txt: 'Фініш'}]);
+test('камера: на ходу — курс із GPS', () => {
+  const rt = eastThenNorth(), f = snap(rt, fix(50, 2), 40);
+  assert.equal(course(rt, f, {heading: 45, speed: 10}, null), 45);
+});
+test('камера: повільно — напрямок маршруту на 30 м уперед, а не курс GPS', () => {
+  const rt = eastThenNorth();
+  assert.ok(Math.abs(course(rt, snap(rt, fix(30, 1), 20), {heading: 200, speed: 1}, null) - 90) < 3);
+  const nearCorner = course(rt, snap(rt, fix(95, 0), 90), {heading: null, speed: 0}, null);
+  assert.ok(nearCorner < 45, `перед поворотом дивимось уже за поворот: ${nearCorner}`);
+});
+test('камера: без прив’язки і повільно — напрямок останнього руху, а якщо стоїмо — попередній', () => {
+  const rt = eastThenNorth(), lost = {ok: false};
+  const c = course(rt, lost, {ll: at(0, 50), heading: null, speed: 1}, {deg: 10, ll: at(0, 0)});
+  assert.ok(Math.abs(c) < 2 || Math.abs(c - 360) < 2, `рух на північ: ${c}`);
+  assert.equal(course(rt, lost, {ll: at(0, 3), heading: null, speed: 0}, {deg: 77, ll: at(0, 0)}), 77);
+});
+test('камера: поворот згладжується найкоротшим шляхом через 0°', () => {
+  assert.equal(Math.round(turnToward(350, 10, .5)), 0);
+  assert.equal(Math.round(turnToward(10, 350, .5)), 0);
+  assert.equal(Math.round(turnToward(90, 180, .5)), 135);
 });
 
 // ── Справжній маршрут Львова (з повторними проходами тих самих вулиць) ──
