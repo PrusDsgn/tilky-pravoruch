@@ -159,6 +159,28 @@ button:focus-visible,textarea:focus-visible{outline:2px solid var(--lime);outlin
 #pickbar .pin{flex:none}
 #pickbar .t{flex:1}
 #pickbar button{font:500 14px var(--cond);background:#fff;color:var(--ink);border:1.5px solid rgba(0,0,0,.3);border-radius:8px;min-height:40px;padding:0 14px;cursor:pointer}
+/* ── Навігація ── */
+.go[hidden],.nvb[hidden]{display:none}
+.nvb{width:100%;min-height:52px;margin-top:8px;border:0;border-radius:8px;background:var(--lime);color:var(--ink);font:700 20px var(--cond);letter-spacing:.02em;cursor:pointer}
+.nvb.stop{background:#fff;border:1.5px solid rgba(0,0,0,.3);font-size:18px}
+.pk-in .nvb{margin-top:0}
+.nav .pk-od svg,.nav #pkB{display:none}
+/* плашка маневру: картка 16 px, іконка — чорний квадрат 8 px з лаймовою стрілкою */
+#navbar{position:fixed;z-index:1002;top:40px;left:464px;width:380px;display:flex;align-items:center;gap:12px;background:var(--card);border-radius:16px;padding:10px 14px 10px 10px;filter:drop-shadow(0 6px 18px rgba(0,0,0,.18)) drop-shadow(0 1px 3px rgba(0,0,0,.12))}
+#navbar[hidden]{display:none}
+.nv-ic{flex:none;width:52px;height:52px;border-radius:8px;background:var(--ink);display:grid;place-items:center}
+.nv-ic svg{width:34px;height:34px;display:block}
+.nv-ic.fin{background:var(--lime)}.nv-ic.fin svg{width:24px;height:24px}
+.nv-tx{min-width:0;display:grid;gap:2px}
+.nv-tx b{font:700 24px/1.1 var(--cond);color:var(--ink)}
+.nv-tx span{font:400 12px/1.4 var(--mono);color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nv-tx span:empty{display:none}
+.m #navbar{top:calc(env(safe-area-inset-top) + 24px);left:max(12px,env(safe-area-inset-left));right:max(12px,env(safe-area-inset-right));width:auto}
+@media (orientation:landscape) and (max-height:500px){#navbar{top:max(12px,env(safe-area-inset-top));left:calc(max(12px,env(safe-area-inset-left)) + 332px);width:auto;right:max(12px,env(safe-area-inset-right))}}
+/* авто: чорний квадрат з лаймовою стрілкою, як і решта маркерів */
+.carmk{width:30px;height:30px;background:var(--ink);display:grid;place-items:center;box-shadow:0 0 0 2px #fff}
+.carmk svg{width:22px;height:22px;display:block}
+.carmk.lost{background:#777}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -171,6 +193,7 @@ button:focus-visible,textarea:focus-visible{outline:2px solid var(--lime);outlin
       <div class="pk-in">
         <button class="pk-line" id="pkL" type="button" aria-label="Змінити адреси"><span class="pk-od"><b id="pkA">—</b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z" fill="#111"/></svg><b id="pkB">—</b></span><span class="pk-m" id="pkM">Торкнись, щоб змінити адреси</span></button>
         <button class="go" id="go2" type="button"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="lab">Прокласти маршрут</span></button>
+        <button class="nvb" id="nav2" type="button" hidden>Почати навігацію</button>
       </div>
     </div>
     <div class="rail">
@@ -196,10 +219,12 @@ button:focus-visible,textarea:focus-visible{outline:2px solid var(--lime);outlin
     </div>
     <div class="perf"></div>
     <button id="go" class="go" type="button"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="lab">Прокласти маршрут</span></button>
+    <button class="nvb" id="navB" type="button" hidden>Почати навігацію</button>
     <div id="st">Пиши адресу або координати і натисни «Прокласти».</div>
   </div>
   <div id="steps"></div>
 </aside>
+<div id="navbar" role="status" aria-live="polite" hidden><div class="nv-ic" id="nvIc"></div><div class="nv-tx"><b id="nvD"></b><span id="nvS"></span></div></div>
 <div class="fab" id="fab">
   <button type="button" id="geo2" aria-label="Моє місцезнаходження як старт" title="Моє місцезнаходження"><span class="material-symbols-outlined" aria-hidden="true">my_location</span></button>
   <div class="zm"><button type="button" id="zin" aria-label="Наблизити">+</button><button type="button" id="zout" aria-label="Віддалити">−</button></div>
@@ -208,6 +233,7 @@ button:focus-visible,textarea:focus-visible{outline:2px solid var(--lime);outlin
 <div id="safe" aria-hidden="true" style="position:fixed;left:0;top:0;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)"></div>
 <div id="map"></div>
 <script src="router.js"></script>
+<script src="nav.js"></script>
 <script type="module">
 // MapLibre 6 — лише ES-модуль; воркер підтягує сам (з іншого домену — через blob з import)
 import * as maplibregl from 'https://cdn.jsdelivr.net/npm/maplibre-gl@6.21.0/dist/maplibre-gl.mjs';
@@ -215,6 +241,8 @@ import * as maplibregl from 'https://cdn.jsdelivr.net/npm/maplibre-gl@6.21.0/dis
 const $=id=>document.getElementById(id);
 // Роутер (граф доріг, пошук маршруту) — у router.js, щоб його бачили тести
 const{SPEED,rad,dist,bear,decodeRegion,describe,bboxOf,solve,graphOf,planRegion}=Router;
+// Логіка навігації (прив'язка до маршруту, наступний маневр, з'їзд, голос) — у nav.js, з тестами
+const NV=Nav;
 const st=t=>{$('st').textContent=t;if(busy){const m=/Завантажую дороги Львова|Завантажую дороги: \d+\/\d+|Завантажую дороги… [\d.]+ МБ|Завантажую|Шукаю адресу|Рахую|повтор через \d+ с/.exec(t);if(m){const s=m[0].replace(/^Завантажую$/,'Завантажую дороги').replace(/^Шукаю адресу$/,'Шукаю адресу').replace(/^Рахую$/,'Рахую маршрут');document.querySelectorAll('.go .lab').forEach(l=>l.textContent=s)}}};
 var busy=false;
 const isM=()=>document.documentElement.classList.contains('m');
@@ -233,7 +261,7 @@ const map=new maplibregl.Map({container:'map',center:[24.06,49.842],zoom:11,maxZ
     sources:{
       osm:{type:'raster',tiles:['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],tileSize:256,maxzoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'},
       esri:{type:'raster',tiles:['https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}'],tileSize:256,maxzoom:19,attribution:'Tiles © Esri · Дороги © OpenStreetMap'},
-      roads:{type:'geojson',data:EMPTY},route:{type:'geojson',data:EMPTY},dup:{type:'geojson',data:EMPTY}},
+      roads:{type:'geojson',data:EMPTY},route:{type:'geojson',data:EMPTY},dup:{type:'geojson',data:EMPTY},acc:{type:'geojson',data:EMPTY}},
     layers:[
       {id:'bg',type:'background',paint:{'background-color':'#d9d9d9'}},
       raster({id:'osm',source:'osm',layout:{visibility:web?'visible':'none'}}),
@@ -248,7 +276,10 @@ const map=new maplibregl.Map({container:'map',center:[24.06,49.842],zoom:11,maxZ
       line('route-dup','dup',{'line-color':'#111','line-width':2,'line-dasharray':['literal',[2,2.5]],'line-offset':5}),
       // стрілки напрямку приблизно кожні 70 px
       {id:'route-arrows',type:'symbol',source:'route',layout:{'symbol-placement':'line','symbol-spacing':70,'icon-image':'arrow',
-        'icon-rotation-alignment':'map','icon-allow-overlap':true,'icon-ignore-placement':true,'icon-offset':[0,5]}}]}});
+        'icon-rotation-alignment':'map','icon-allow-overlap':true,'icon-ignore-placement':true,'icon-offset':[0,5]}},
+      // коло точності GPS у навігації
+      {id:'acc-fill',type:'fill',source:'acc',paint:{'fill-color':'#111','fill-opacity':.08}},
+      line('acc-line','acc',{'line-color':'#111','line-opacity':.3,'line-width':1})]}});
 map.touchZoomRotate.disableRotation();map.keyboard.disableRotation();
 const zoomCtl=new maplibregl.NavigationControl({showCompass:false});
 let attrib=new maplibregl.AttributionControl({compact:false}),attribPos='bottom-right';
@@ -277,7 +308,7 @@ function drawRoads(d){
   setData('roads',{type:'FeatureCollection',features:[{type:'Feature',properties:{big:false},geometry:{type:'MultiLineString',coordinates:B}},{type:'Feature',properties:{big:true},geometry:{type:'MultiLineString',coordinates:A}}]})
 }
 let mA,mB,pick=null,cache=null,graph=null,shown=null,timing='';
-let routed=null,curSteps=[],stepMk=null,leftMk=[];// routed — для підсумку «км · хв» у згорнутій шторці
+let routed=null,curSteps=[],stepMk=null,leftMk=[],nav=null,routeTime=0;// routed — для підсумку «км · хв» у згорнутій шторці
 const parse=s=>{const p=s.split(',').map(Number);return p.length==2&&p.every(isFinite)?p:null};
 // Пошук адреси в кількох сервісах одночасно (без доменів .ru): Photon, Nominatim, OpenStreetMap через Overpass.
 // Результати зводяться в один список підказок; пріоритет — Львів і околиці.
@@ -350,8 +381,13 @@ function marks(){
 function short(k){const v=$(k).value.trim();if(!v)return k==='a'?'Звідки?':'Куди?';
   if(parse(v)){const n=$('n'+k).textContent;return n&&!/^Вулиця, номер/.test(n)?n:'Точка на мапі'}
   const s=v.split(',').map(x=>x.trim()).filter(Boolean);return /^\d/.test(s[0])&&s[1]?s[1]+' '+s[0]:s[0]}
-function peekSync(){$('pkA').textContent=short('a');$('pkB').textContent=short('b');
+function peekSync(){
+  // кнопки: до маршруту — «Прокласти»; є маршрут — «Почати навігацію»; у навігації — «Завершити»
   const ok=!!routed&&routed.a===$('a').value.trim()&&routed.b===$('b').value.trim();
+  for(const b of[$('nav2'),$('navB')]){b.hidden=!ok&&!nav;b.textContent=nav?'Завершити навігацію':'Почати навігацію';b.classList.toggle('stop',!!nav)}
+  $('go2').hidden=ok||!!nav;
+  if(nav)return;
+  $('pkA').textContent=short('a');$('pkB').textContent=short('b');
   $('pkM').textContent=ok?routed.txt:'Торкнись, щоб змінити адреси';$('pkM').classList.toggle('on',ok)}
 for(const k of['a','b'])$(k).addEventListener('input',peekSync);
 marks();
@@ -455,7 +491,7 @@ const km=m=>m<1000?Math.round(m)+' м':(m/1000).toFixed(1)+' км';
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 // Дві кнопки «Прокласти»: у формі й у згорнутій шторці; стан «думаю» показують обидві
-const goClick=async()=>{if(busy)return;busy=true;const B=[...document.querySelectorAll('.go')];
+const goClick=async()=>{if(busy)return;if(nav)navStop();busy=true;const B=[...document.querySelectorAll('.go')];
   if(isM()&&document.activeElement&&document.activeElement.blur)document.activeElement.blur();
   for(const g of B){g.disabled=true;g.classList.add('busy');g.querySelector('.lab').textContent='Думаю…';g.setAttribute('aria-busy','true')}
   let ok=false;
@@ -488,6 +524,7 @@ async function run(){
     const nmA=pos('a')&&found.a&&found.a.q===$('a').value.trim()?found.a.name:'старт',nmB=found.b&&found.b.q===$('b').value.trim()?found.b.name:'фініш';
     const nL=lefts.length,wL=nL===1?'1 лівий':nL+' лівих';
     st(nmA+' → '+nmB+'. '+(nL?'Розворотів немає, '+wL+' ('+timing+').':'Лівих поворотів і розворотів немає ('+timing+').')+mode.n);
+    routeTime=r.time;
     routed={a:$('a').value.trim(),b:$('b').value.trim(),txt:km(r.total)+' · ~'+Math.round(r.time/60)+' хв'+(nL?' · '+wL:'')};peekSync();
     // Телефон: шторка згортається з підсумком, маршрут вписується над нею. Десктоп — як було.
     if(isM()){setSheet('peek');map.fitBounds(boundsOf(pts),{padding:{top:V.st+32,left:24,right:24+V.sr,bottom:V.peek+20}})}
@@ -509,6 +546,64 @@ function focusPt(ll,z){let off=[0,0];
   if(isM())off=[0,-(V.peek-V.st)/2];
   else{const rc=sh.getBoundingClientRect();if(rc.width<innerWidth*.6)off=[rc.right/2,0]}
   map.flyTo({center:LL(ll),zoom:z,offset:off,duration:600})}
+
+// ── Навігація: GPS → прив'язка до маршруту → плашка маневру, авто на мапі, залишок у шторці ──
+// Один обробник позицій onFix: у нього ж подаватиме точки імітація поїздки.
+const ICON={
+  right:'<svg viewBox="0 0 24 24"><path d="M14 4l-1.41 1.41L15.17 8H7a2 2 0 0 0-2 2v10h2V10h8.17l-2.58 2.59L14 14l5-5z" fill="#c8ff00"/></svg>',
+  left:'<svg viewBox="0 0 24 24"><path transform="matrix(-1 0 0 1 24 0)" d="M14 4l-1.41 1.41L15.17 8H7a2 2 0 0 0-2 2v10h2V10h8.17l-2.58 2.59L14 14l5-5z" fill="#c8ff00"/></svg>',
+  ring:'<svg viewBox="0 0 24 24"><path transform="matrix(-1 0 0 1 24 0)" d="M17.65 6.35A7.96 7.96 0 0 0 12 4a8 8 0 1 0 7.73 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4z" fill="#c8ff00"/></svg>',
+  fin:'<svg viewBox="-10 -10 20 20"><g fill="#111"><rect x="-1.7" y="-10" width="3.4" height="20"/><rect x="-1.7" y="-10" width="3.4" height="20" transform="rotate(60)"/><rect x="-1.7" y="-10" width="3.4" height="20" transform="rotate(-60)"/></g></svg>',
+  car:'<svg viewBox="0 0 24 24"><path d="M12 2 4.5 20.29l.71.71L12 18l6.79 3 .71-.71z" fill="#c8ff00"/></svg>'};
+const GPS_HINT='GPS працює лише на відкритому екрані';
+function mv(t){let m;
+  if(m=/^Праворуч на (.+)/.exec(t))return{ic:'right',a:'праворуч',st:m[1]};
+  if(m=/^Ліворуч на (.+)/.exec(t))return{ic:'left',a:'ліворуч',st:m[1]};
+  if(/^На кільце/.test(t))return{ic:'ring',a:'на кільце',st:''};
+  if(m=/^З кільця на (.+)/.exec(t))return{ic:'right',a:'з кільця',st:m[1]};
+  if(/^Фініш/.test(t))return{ic:'fin',a:'фініш',st:''};
+  return{ic:'right',a:t,st:''}}
+const fmtD=m=>m<1000?Math.max(10,Math.round(m/10)*10)+' м':(m/1000).toFixed(1)+' км';
+function plate(ic,big,small){$('navbar').hidden=false;$('nvIc').className='nv-ic'+(ic==='fin'?' fin':'');$('nvIc').innerHTML=ICON[ic];$('nvD').textContent=big;$('nvS').textContent=small||''}
+function navStart(){if(!routePts||nav)return;
+  if(!navigator.geolocation){st('Геолокація недоступна в цьому браузері');return}
+  nav={rt:NV.prep(routePts,curSteps),prev:null,off:{n:0},car:null,seen:false,hd:0,box:[$('vD').textContent,$('vT').textContent]};
+  root.classList.add('nav');plate('car','Шукаю GPS…',GPS_HINT);
+  $('pkA').textContent=routed?routed.txt:'';$('pkM').textContent=GPS_HINT;$('pkM').classList.remove('on');
+  peekSync();if(isM())setSheet('peek');
+  nav.watch=navigator.geolocation.watchPosition(onFix,onGeoErr,{enableHighAccuracy:true,maximumAge:0,timeout:20000})}
+function navStop(){if(!nav)return;navigator.geolocation.clearWatch(nav.watch);if(nav.car)nav.car.remove();setData('acc',EMPTY);
+  $('vD').textContent=nav.box[0];$('vT').textContent=nav.box[1];nav=null;root.classList.remove('nav');$('navbar').hidden=true;peekSync()}
+function onGeoErr(e){if(!nav)return;
+  if(e.code===1)plate('car','Немає доступу до геолокації','Дозволь геолокацію для цього сайту в налаштуваннях браузера');
+  else if(nav.prev==null)plate('car','Немає сигналу GPS','Чекаю на позицію… '+GPS_HINT)}
+// квадрат авто стоїть рівно, повертається лише стрілка (з поправкою на поворот мапи)
+const carTurn=()=>{if(nav&&nav.car)nav.car.getElement().firstElementChild.style.transform=`rotate(${nav.hd-map.getBearing()}deg)`};
+map.on('rotate',carTurn);
+function accCircle(ll,r){const c=[];for(let i=0;i<=32;i++){const a=i/32*2*Math.PI;c.push([ll[1]+r*Math.sin(a)/(111320*Math.cos(rad(ll[0]))),ll[0]+r*Math.cos(a)/111320])}
+  setData('acc',{type:'Feature',properties:{},geometry:{type:'Polygon',coordinates:[c]}})}
+function onFix(p){if(!nav)return;const c=p.coords,fix={ll:[c.latitude,c.longitude],acc:c.accuracy,heading:c.heading,speed:c.speed};
+  const f=NV.snap(nav.rt,fix,nav.prev);if(f.ok)nav.prev=f.s;
+  nav.off=NV.offRoute(nav.off,{off:f.off,acc:fix.acc});
+  const on=f.ok&&!nav.off.out,ll=on?f.ll:fix.ll;
+  // напрямок стрілки: курс GPS, коли їдемо; інакше — напрямок відрізка маршруту під авто
+  nav.hd=fix.heading!=null&&fix.speed>2?fix.heading:f.ok?bear(nav.rt.pts[f.seg],nav.rt.pts[f.seg+1]):nav.hd;
+  if(!nav.car){const el=document.createElement('div');el.className='carmk';el.innerHTML=ICON.car;nav.car=new maplibregl.Marker({element:el}).setLngLat(LL(ll)).addTo(map)}
+  nav.car.setLngLat(LL(ll));carTurn();nav.car.getElement().classList.toggle('lost',!on);accCircle(fix.ll,fix.acc);
+  if(nav.off.out)plate('car','Ти не на маршруті','Повернись на маршрут');
+  else if(nav.prev==null)plate('car','Слабкий сигнал GPS','Точність ±'+Math.round(fix.acc)+' м — чекаю кращої');
+  else{const n=NV.next(nav.rt,nav.prev),m=mv(n.step.txt);
+    if(m.ic==='fin'&&n.dist<25)plate('fin','Ви на місці','');
+    else plate(m.ic,'Через '+fmtD(n.dist)+' '+m.a,m.st+(f.ok?'':' · слабкий сигнал'));
+    const rem=Math.max(0,nav.rt.total-nav.prev),min=Math.max(1,Math.round(routeTime*rem/nav.rt.total/60));
+    $('pkA').textContent=km(rem)+' · ~'+min+' хв';$('vD').textContent=km(rem);$('vT').textContent='~'+min+' хв'}
+  // камера (поки просто): перше зчитування — наблизити до авто; далі — не дати авто вийти з кадру
+  if(!nav.seen){nav.seen=true;focusPt(ll,16)}
+  else{const q=map.project(LL(ll)),W=map.getContainer().clientWidth,Hh=map.getContainer().clientHeight,bot=isM()?Hh-V.peek:Hh,lft=isM()?0:sh.getBoundingClientRect().right;
+    if(q.x<lft+W*.1||q.x>W*.9||q.y<Hh*.15||q.y>bot-40)focusPt(ll,map.getZoom())}}
+$('navB').onclick=$('nav2').onclick=()=>nav?navStop():navStart();
+// Після повернення на вкладку GPS міг стояти на паузі — кажемо про це, доки не прийде нова позиція
+document.addEventListener('visibilitychange',()=>{if(nav&&document.visibilityState==='visible')$('nvS').textContent='GPS був на паузі — оновлюю позицію'});
 
 // ── Нижня шторка (телефон вертикально) ──
 // V — видима висота шторки для кожного стану; рух лише через transform, без зміни висоти.
