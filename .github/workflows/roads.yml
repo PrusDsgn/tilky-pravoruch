@@ -43,7 +43,7 @@ jobs:
         run: |
           IFS=, read -r S W N E <<< "$BBOX"
           osmium extract -b "$W,$S,$E,$N" --strategy complete_ways ukraine.osm.pbf -o lviv.osm.pbf --overwrite
-          osmium tags-filter lviv.osm.pbf w/highway=motorway,trunk,primary,secondary,tertiary,unclassified,residential,living_street,motorway_link,trunk_link,primary_link,secondary_link,tertiary_link -o roads.osm.pbf --overwrite
+          osmium tags-filter lviv.osm.pbf w/highway=motorway,trunk,primary,secondary,tertiary,unclassified,residential,living_street,motorway_link,trunk_link,primary_link,secondary_link,tertiary_link r/type=restriction -o roads.osm.pbf --overwrite
 
       - name: Зібрати компактний файл
         run: |

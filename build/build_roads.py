@@ -12,6 +12,8 @@
   ways     — плаский масив: клас, прапорці, назва, кількість вузлів, далі номери
              вузлів як різниця з попереднім номером (наскрізно по всьому масиву)
   прапорці: 1 — одностороння вперед, 2 — одностороння назад, 4 — кільце
+  rest     — заборони поворотів, плаский масив четвірок:
+             дорога «звідки», вузол перехрестя, дорога «куди», тип (0 — no_*, 1 — only_*)
 """
 import json
 import sys
@@ -31,6 +33,29 @@ class Roads(osmium.SimpleHandler):
     def __init__(self):
         super().__init__()
         self.ways = []
+        self.ids = []        # OSM id кожної дороги у self.ways
+        self.rels = []
+
+    def relation(self, r):
+        t = r.tags
+        if t.get('type') != 'restriction':
+            return
+        kind = t.get('restriction:motorcar') or t.get('restriction')
+        if not kind or not kind.startswith(('no_', 'only_')):
+            return
+        exc = (t.get('except') or '').split(';')
+        if 'motorcar' in exc or 'motor_vehicle' in exc:
+            return
+        fr = to = via = None
+        for m in r.members:
+            if m.role == 'from' and m.type == 'w':
+                fr = m.ref
+            elif m.role == 'to' and m.type == 'w':
+                to = m.ref
+            elif m.role == 'via':
+                via = m.ref if m.type == 'n' else 'way'   # через дорогу — пропускаємо
+        if fr and to and isinstance(via, int):
+            self.rels.append((fr, via, to, 1 if kind.startswith('only_') else 0))
 
     def way(self, w):
         t = w.tags
@@ -55,6 +80,7 @@ class Roads(osmium.SimpleHandler):
         pts = [(n.ref, n.location.lat, n.location.lon) for n in w.nodes if n.location.valid()]
         if len(pts) >= 2:
             self.ways.append((CI[h], flags, name, pts))
+            self.ids.append(w.id)
 
 
 def build(src, dst, bbox):
@@ -85,6 +111,12 @@ def build(src, dst, bbox):
             flat.append(i - prev_ref)
             prev_ref = i
 
+    widx = {osm: i for i, osm in enumerate(r.ids)}
+    rest = []
+    for fr, via, to, kind in r.rels:
+        if fr in widx and to in widx and via in idx:
+            rest += [widx[fr], idx[via], widx[to], kind]
+
     def delta(a):
         out, p = [], 0
         for v in a:
@@ -103,10 +135,11 @@ def build(src, dst, bbox):
         'lat': delta(lat),
         'lon': delta(lon),
         'ways': flat,
+        'rest': rest,
     }
     with open(dst, 'w', encoding='utf-8') as f:
         json.dump(data, f, ensure_ascii=False, separators=(',', ':'))
-    print(f'ways={len(r.ways)} nodes={len(lat)} names={len(names)} -> {dst}')
+    print(f'ways={len(r.ways)} nodes={len(lat)} names={len(names)} restrictions={len(rest)//4} -> {dst}')
 
 
 if __name__ == '__main__':

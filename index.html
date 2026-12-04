@@ -244,7 +244,7 @@ function decodeRegion(z){
   const W=z.ways,ways=[];let p=0,prev=0;
   while(p<W.length){const c=W[p++],f=W[p++],nm=W[p++],k=W[p++],nodes=new Int32Array(k);
     for(let j=0;j<k;j++){prev+=W[p++];nodes[j]=prev}ways.push({c,f,nm,nodes})}
-  return{bbox:z.bbox,generated:z.generated,classes:z.classes,names:z.names,lat,lon,ways};
+  return{bbox:z.bbox,generated:z.generated,classes:z.classes,names:z.names,lat,lon,ways,rest:z.rest||[]};
 }
 let regionP=null;
 function loadRegion(){
@@ -265,7 +265,9 @@ function regionSubset(Rg,bb){
     if(wy.f&1)tags.oneway='yes';else if(wy.f&2)tags.oneway='-1';if(wy.f&4)tags.junction='roundabout';if(wy.nm)tags.name=Rg.names[wy.nm-1];
     els.push({type:'way',id,tags,nodes:Array.from(wy.nodes)});for(const i of wy.nodes)used.add(i)});
   for(const i of used)els.push({type:'node',id:i,lat:Rg.lat[i],lon:Rg.lon[i]});
-  const d={elements:els};subCache.clear();subCache.set(key,d);return d;
+  const inSub=new Set(els.filter(e=>e.type==='way').map(e=>e.id)),rs=[];
+  for(let k=0;k<Rg.rest.length;k+=4)if(inSub.has(Rg.rest[k])&&inSub.has(Rg.rest[k+2]))rs.push(Rg.rest.slice(k,k+4));
+  const d={elements:els,restrictions:rs};subCache.clear();subCache.set(key,d);return d;
 }
 async function getRoads(bb,a,b){
   if(inRegion(a)&&inRegion(b)){
@@ -372,7 +374,9 @@ function build(d){
       if(!rev)add(u,v,w,len,bear(at(C[i+1]-S),P[i+1]),bear(P[i],at(C[i]+S)));
       if(!fwdOnly||rev)add(v,u,w,len,bear(at(C[i]+S),P[i]),bear(P[i+1],at(C[i+1]-S)))}}
   const D=new Map();for(const[k,s]of nb)D.set(k,s.size);
-  return{N,E,out,deg:id=>D.get(id)||0};
+  // заборони поворотів: ключ «дорога звідки|вузол» → заборонені (no) або єдино дозволені (only) дороги «куди»
+  const RS=new Map();for(const[fr,via,to,only]of d.restrictions||[]){const k=fr+'|'+via;if(!RS.has(k))RS.set(k,{no:new Set(),only:new Set()});RS.get(k)[only?'only':'no'].add(to)}
+  return{N,E,out,deg:id=>D.get(id)||0,RS};
 }
 function nearestK(g,p,k){const a=[];for(const id of g.out.keys())a.push([dist(p,g.N.get(id)),id]);a.sort((x,y)=>x[0]-y[0]);return a.slice(0,k).map(x=>x[1])}
 function nearest(g,p){let best=null,bd=1e18;for(const id of g.out.keys()){const d=dist(p,g.N.get(id));if(d<bd){bd=d;best=id}}return best}
@@ -387,7 +391,9 @@ function route(g,s,t,o={lim:-25,ways:true}){
   while(H.length){const[f0,e]=pop();const c=cost[e];if(f0>c+h(g.E[e].v)+1e-9)continue;const E1=g.E[e];
     if(E1.v===t){const p=[];for(let x=e;x>=0;x=prev[x])p.push(x);return p.reverse()}
     const junction=g.deg(E1.v)>2;
+    const rr=g.RS.size?g.RS.get(E1.w.id+'|'+E1.v):null;
     for(const f of g.out.get(E1.v)||[]){const E2=g.E[f];if(E2.v===E1.u)continue;
+      if(rr&&(rr.no.has(E2.w.id)||(rr.only.size&&!rr.only.has(E2.w.id))))continue;
       const dl=norm(E2.bo-E1.bi);let pen=0;
       const ring=E1.w.tags.junction==='roundabout'&&E2.w.tags.junction==='roundabout';
       // правило діє на перехрестях і там, де одна дорога переходить в іншу
@@ -437,7 +443,7 @@ async function run(){
     // Список кроків ховається в дроп-даун; стан (відкрито/закрито) зберігається між маршрутами
     const wasOpen=$('steps').querySelector('details')?.open??true;
     $('steps').innerHTML=`<details${wasOpen?' open':''}><summary><span>Кроки маршруту <small>${r.steps.length}</small></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6z" fill="#111"/></svg></summary><ol>`+
-      r.steps.map(x=>`<li><span>${x.d!=null?'Через '+km(x.d)+': ':''}${esc(x.txt)}</span></li>`).join('')+'</ol><p>Дані OpenStreetMap. Заборони поворотів і ремонти не враховано, тож стеж за знаками.</p></details>';
+      r.steps.map(x=>`<li><span>${x.d!=null?'Через '+km(x.d)+': ':''}${esc(x.txt)}</span></li>`).join('')+'</ol><p>'+(graph&&graph.g.RS.size?'Дані OpenStreetMap, заборони поворотів враховано. Ремонти й тимчасові перекриття не враховано, тож стеж за знаками.':'Дані OpenStreetMap. Заборони поворотів і ремонти не враховано, тож стеж за знаками.')+'</p></details>';
     const nmA=pos('a')&&found.a&&found.a.q===$('a').value.trim()?found.a.name:'старт',nmB=found.b&&found.b.q===$('b').value.trim()?found.b.name:'фініш';
     st(nmA+' → '+nmB+'. Лівих поворотів і розворотів немає ('+timing+').'+mode.n);
   }catch(e){st(e.message)}
