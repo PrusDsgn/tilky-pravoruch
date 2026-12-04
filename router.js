@@ -80,11 +80,12 @@ function route(g,s,t,o={lim:-25,ways:false}){
       const dl=norm(E2.bo-E1.bi);let pen=0;
       const ring=E1.w.tags.junction==='roundabout'&&E2.w.tags.junction==='roundabout';
       // правило діє на перехрестях і там, де одна дорога переходить в іншу
-      if((junction||(o.ways&&E1.w!==E2.w))&&!ring){if((dl<o.lim&&!follows(g,E1,E2,dl))||dl>155)continue;if(dl>35)pen=8}
+      // o.left — режим «найменше лівих»: лівий поворот не заборонений, а коштує стільки секунд (більше за будь-який об'їзд)
+      if((junction||(o.ways&&E1.w!==E2.w))&&!ring){if(dl>155)continue;if(dl<o.lim&&!follows(g,E1,E2,dl)){if(!o.left)continue;pen=o.left}else if(dl>35)pen=8}
       const nc=c+E2.t+pen;if(nc<cost[f]){cost[f]=nc;prev[f]=e;push(nc+h(E2.v),f)}}}
   return null;
 }
-function describe(g,path){
+function describe(g,path,lim=-35){
   const steps=[];let acc=0,total=0,time=0;const nm=w=>w.tags.name||w.tags.ref||'безіменна дорога';
   // at — точка маневру: по тапу на крок мапа наближається до неї
   steps.push({txt:'Рушай по: '+nm(g.E[path[0]].w),at:g.N.get(g.E[path[0]].u)});
@@ -92,7 +93,9 @@ function describe(g,path){
     if(i+1<path.length){const f=g.E[path[i+1]];
       if(g.deg(e.v)>2||e.w!==f.w){const dl=norm(f.bo-e.bi);
         const ring=f.w.tags.junction==='roundabout';
-        if(ring&&e.w.tags.junction!=='roundabout'){steps.push({d:acc,txt:'На кільце праворуч',at});acc=0}
+        // лівий — та сама умова, що в route(), тож кількість лівих у кроках збігається з маршрутом
+        if(g.deg(e.v)>2&&!(ring&&e.w.tags.junction==='roundabout')&&dl<lim&&!follows(g,e,f,dl)){steps.push({d:acc,txt:'Ліворуч на '+nm(f.w),at,left:true});acc=0}
+        else if(ring&&e.w.tags.junction!=='roundabout'){steps.push({d:acc,txt:'На кільце праворуч',at});acc=0}
         else if(!ring&&e.w.tags.junction==='roundabout'){steps.push({d:acc,txt:'З кільця на '+nm(f.w),at});acc=0}
         else if(dl>35&&!ring){steps.push({d:acc,txt:'Праворуч на '+nm(f.w),at});acc=0}
         else if(nm(f.w)!==nm(e.w)&&!ring&&f.w.tags.name&&e.w.tags.name){steps.push({d:acc,txt:'Прямо, далі '+nm(f.w),at});acc=0}}}}
@@ -100,19 +103,24 @@ function describe(g,path){
   return{steps,total,time};
 }
 // Режими правила: спершу найсуворіший; якщо маршруту нема — трохи м'якше (легкі «тримайся лівіше» на розвилках)
-const MODES=[{lim:-25,ways:false,n:''},{lim:-35,ways:false,n:' Дозволено легке «тримайся лівіше» до 35°.'}];
+// Останній — коли без лівих шляху нема зовсім: маршрут з найменшою кількістю лівих поворотів
+const MODES=[{lim:-25,ways:false,n:''},{lim:-35,ways:false,n:' Дозволено легке «тримайся лівіше» до 35°.'},
+  {lim:-35,ways:false,left:3600,n:' Без лівих поворотів шляху нема — це маршрут з найменшою кількістю лівих, вони позначені на мапі.'}];
+const STRICT=MODES.filter(m=>!m.left),LEFT=MODES.filter(m=>m.left);
 // Рамка навколо точок з прив'язкою до сітки 0.02°, щоб кеш спрацьовував для сусідніх точок
 function bboxOf(a,b){const G=.02,fl=x=>+(Math.floor(x/G)*G).toFixed(2),ce=x=>+(Math.ceil(x/G)*G).toFixed(2);
   return[fl(Math.min(a[0],b[0])-.012),fl(Math.min(a[1],b[1])-.018),ce(Math.max(a[0],b[0])+.012),ce(Math.max(a[1],b[1])+.018)]}
-function solve(g,a,b){const SS=nearestK(g,a,3),TT=nearestK(g,b,3);
-  for(const m of MODES){const p=route(g,SS,TT,m);if(p)return{p,mode:m}}return{p:null,mode:MODES[0]}}
+function solve(g,a,b,modes=MODES){const SS=nearestK(g,a,3),TT=nearestK(g,b,3);
+  for(const m of modes){const p=route(g,SS,TT,m);if(p)return{p,mode:m}}return{p:null,mode:MODES[0]}}
 // Маршрут по готовому файлу доріг: граф будується лише для рамки навколо точок
 const graphs=new WeakMap();const graphOf=d=>{let g=graphs.get(d);if(!g){g=build(d);graphs.set(d,g)}return g};
 // Якщо в рамці шляху нема (обрізані краї дають штучні тупики, а об'їзд праворуч буває довгим) — шукаємо на всьому файлі.
 let whole=null;
 // view — дороги навколо точок для сірої підкладки на мапі (увесь файл малювати на телефоні задорого)
-function planRegion(Rg,a,b){const view=regionSubset(Rg,bboxOf(a,b));let d=view,g=graphOf(d),r=solve(g,a,b);
-  if(!r.p){if(!whole||whole.Rg!==Rg)whole={Rg,d:regionSubset(Rg,Rg.bbox)};d=whole.d;g=graphOf(d);r=solve(g,a,b)}
+// Порядок: без лівих у рамці → без лівих на всьому файлі → найменше лівих на всьому файлі.
+function planRegion(Rg,a,b){const view=regionSubset(Rg,bboxOf(a,b));let d=view,g=graphOf(d),r=solve(g,a,b,STRICT);
+  if(!r.p){if(!whole||whole.Rg!==Rg)whole={Rg,d:regionSubset(Rg,Rg.bbox)};d=whole.d;g=graphOf(d);r=solve(g,a,b,STRICT);
+    if(!r.p)r=solve(g,a,b,LEFT)}
   return{d,g,view,...r}}
 return{SPEED,R,rad,dist,bear,norm,decodeRegion,regionSubset,build,nearestK,nearest,route,describe,MODES,bboxOf,solve,graphOf,planRegion};
 });

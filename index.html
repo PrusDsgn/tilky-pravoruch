@@ -86,6 +86,9 @@ button:focus-visible,textarea:focus-visible{outline:2px solid var(--lime);outlin
 #steps li[data-i]{cursor:pointer}
 #steps li[data-i]:hover{background:rgba(0,0,0,.04)}
 #steps li.on{background:var(--lime);margin:0 -16px;padding-left:16px;padding-right:16px}
+#steps li .chip{margin-left:6px;vertical-align:1px}
+/* неминучий лівий поворот на мапі: чорний квадрат з лаймовою стрілкою */
+.lmk{width:22px;height:22px;background:var(--ink);display:grid;place-items:center}.lmk svg{width:16px;height:16px;display:block}
 #steps li:focus-visible{outline:2px solid var(--lime);outline-offset:-2px}
 @media(max-width:600px){aside{top:12px;left:12px;right:12px;width:auto;max-height:calc(100vh - 24px)}}
 
@@ -184,7 +187,7 @@ button:focus-visible,textarea:focus-visible{outline:2px solid var(--lime);outlin
       <div><span class="lbl" style="color:#333">Відстань</span><b id="vD">—</b></div>
       <div><span class="lbl" style="color:#333">У дорозі</span><b id="vT">—</b></div>
       <div><span class="lbl" style="color:#333">Праворуч</span><b id="vR">—</b></div>
-      <div><span class="lbl" style="color:#333">Лівих</span><b>0</b></div>
+      <div><span class="lbl" style="color:#333">Лівих</span><b id="vL">0</b></div>
     </div>
     <div class="acts">
       <button id="pickA" type="button">Вибрати старт</button>
@@ -238,7 +241,7 @@ function drawRoads(d){
   roads.addTo(map);if(line)line.bringToFront();
 }
 let mA,mB,line,pick=null,cache=null,graph=null,shown=null,timing='';
-let routed=null,curSteps=[],stepMk=null;// routed — для підсумку «км · хв» у згорнутій шторці
+let routed=null,curSteps=[],stepMk=null,leftMk=null;// routed — для підсумку «км · хв» у згорнутій шторці
 const parse=s=>{const p=s.split(',').map(Number);return p.length==2&&p.every(isFinite)?p:null};
 // Пошук адреси в кількох сервісах одночасно (без доменів .ru): Photon, Nominatim, OpenStreetMap через Overpass.
 // Результати зводяться в один список підказок; пріоритет — Львів і околиці.
@@ -462,18 +465,21 @@ async function run(){
     graph={d,g};if(shown!==view){shown=view;drawRoads(view)}
     const t2=performance.now();
     timing=`дані ${((t1-t0)/1000).toFixed(1)} с · розрахунок ${((t2-t1)/1000).toFixed(1)} с`;
-    if(!p){st('Без лівих поворотів маршрут не знайшовся');return}
+    if(!p){st('Маршрут не знайшовся навіть з лівими поворотами: точка, мабуть, на дорозі без проїзду. Постав її на сусідній вулиці.');return}
     const pts=[g.N.get(g.E[p[0]].u),...p.map(e=>g.N.get(g.E[e].v))];
     routePts=pts;drawRoute();if(stepMk){map.removeLayer(stepMk);stepMk=null}
-    const r=describe(g,p),rights=r.steps.filter(x=>/^Праворуч|кільце/.test(x.txt)).length;
-    $('vD').textContent=km(r.total);$('vT').textContent='~'+Math.round(r.time/60)+' хв';$('vR').textContent=rights;
+    const r=describe(g,p,mode.lim),rights=r.steps.filter(x=>/^Праворуч|кільце/.test(x.txt)).length,lefts=r.steps.filter(x=>x.left);
+    $('vD').textContent=km(r.total);$('vT').textContent='~'+Math.round(r.time/60)+' хв';$('vR').textContent=rights;$('vL').textContent=lefts.length;
+    // неминучі ліві — на мапі
+    if(leftMk)map.removeLayer(leftMk);leftMk=L.layerGroup(lefts.map(x=>L.marker(x.at,{icon:L.divIcon({className:'',html:'<div class="lmk"><svg viewBox="0 0 24 24"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20z" fill="#c8ff00"/></svg></div>',iconSize:[22,22],iconAnchor:[11,11]})}).bindTooltip(x.txt))).addTo(map);
     // Список кроків ховається в дроп-даун; стан (відкрито/закрито) зберігається між маршрутами
     const wasOpen=$('steps').querySelector('details')?.open??true;curSteps=r.steps;
     $('steps').innerHTML=`<details${wasOpen?' open':''}><summary><span>Кроки маршруту <small>${r.steps.length}</small></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6z" fill="#111"/></svg></summary><ol>`+
-      r.steps.map((x,i)=>`<li data-i="${i}" tabindex="0"><span>${x.d!=null?'Через '+km(x.d)+': ':''}${esc(x.txt)}</span></li>`).join('')+'</ol><p>'+(graph&&graph.g.RS.size?'Дані OpenStreetMap, заборони поворотів враховано. Ремонти й тимчасові перекриття не враховано, тож стеж за знаками.':'Дані OpenStreetMap. Заборони поворотів і ремонти не враховано, тож стеж за знаками.')+'</p></details>';
+      r.steps.map((x,i)=>`<li data-i="${i}" tabindex="0"><span>${x.d!=null?'Через '+km(x.d)+': ':''}${esc(x.txt)}${x.left?'<span class="chip">неминучий</span>':''}</span></li>`).join('')+'</ol><p>'+(graph&&graph.g.RS.size?'Дані OpenStreetMap, заборони поворотів враховано. Ремонти й тимчасові перекриття не враховано, тож стеж за знаками.':'Дані OpenStreetMap. Заборони поворотів і ремонти не враховано, тож стеж за знаками.')+'</p></details>';
     const nmA=pos('a')&&found.a&&found.a.q===$('a').value.trim()?found.a.name:'старт',nmB=found.b&&found.b.q===$('b').value.trim()?found.b.name:'фініш';
-    st(nmA+' → '+nmB+'. Лівих поворотів і розворотів немає ('+timing+').'+mode.n);
-    routed={a:$('a').value.trim(),b:$('b').value.trim(),txt:km(r.total)+' · ~'+Math.round(r.time/60)+' хв'};peekSync();
+    const nL=lefts.length,wL=nL===1?'1 лівий':nL+' лівих';
+    st(nmA+' → '+nmB+'. '+(nL?'Розворотів немає, '+wL+' ('+timing+').':'Лівих поворотів і розворотів немає ('+timing+').')+mode.n);
+    routed={a:$('a').value.trim(),b:$('b').value.trim(),txt:km(r.total)+' · ~'+Math.round(r.time/60)+' хв'+(nL?' · '+wL:'')};peekSync();
     // Телефон: шторка згортається з підсумком, маршрут вписується над нею. Десктоп — як було.
     if(isM()){setSheet('peek');map.fitBounds(L.latLngBounds(pts),{paddingTopLeft:[24,V.st+32],paddingBottomRight:[24+V.sr,V.peek+20]})}
     else{const rc=sh.getBoundingClientRect(),wide=rc.width<innerWidth*.6;
