@@ -25,8 +25,38 @@ CLASSES = ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'unclassifie
            'residential', 'living_street', 'motorway_link', 'trunk_link',
            'primary_link', 'secondary_link', 'tertiary_link']
 CI = {c: i for i, c in enumerate(CLASSES)}
-CLOSED = ('no', 'private')
+# Значення, з якими легковику не можна: заборона, приватна, лише громадський транспорт, службові
+CLOSED = ('no', 'private', 'psv', 'bus', 'emergency', 'agricultural', 'forestry', 'delivery')
+ACCESS = ('access', 'vehicle', 'motor_vehicle', 'motorcar')   # від загального до конкретного
 SCALE = 100000
+
+
+def car_dirs(t):
+    """(вперед, назад): чи може легковик їхати шляхом у напрямку його точок і проти нього.
+
+    Конкретніший ключ перекриває загальніший (access=no + motor_vehicle=yes — можна).
+    Заборона в один бік (motor_vehicle:backward=no, access:forward=psv…) — це, наприклад, автобусна
+    смуга лише в одному напрямку: шлях стає одностороннім для легковиків.
+    """
+    def value(suffix):
+        v = None
+        for k in ACCESS:
+            if t.get(k + suffix) is not None:
+                v = t.get(k + suffix)
+        return v
+    base = value('')
+    fwd = value(':forward')
+    bwd = value(':backward')
+    f = (fwd if fwd is not None else base) not in CLOSED
+    b = (bwd if bwd is not None else base) not in CLOSED
+    o = t.get('oneway')
+    if o in ('reversible', 'alternating'):
+        return False, False
+    if o in ('yes', '1', 'true'):
+        b = False
+    elif o == '-1':
+        f = False
+    return f, b
 
 
 class Roads(osmium.SimpleHandler):
@@ -35,6 +65,8 @@ class Roads(osmium.SimpleHandler):
         self.ways = []
         self.ids = []        # OSM id кожної дороги у self.ways
         self.rels = []
+        self.report = []     # шляхи, які закрито або зроблено односторонніми через обмеження доступу
+        self.via_way = 0     # заборони поворотів через дорогу (не через вузол) — поки не враховуємо
 
     def relation(self, r):
         t = r.tags
@@ -56,23 +88,32 @@ class Roads(osmium.SimpleHandler):
                 via = m.ref if m.type == 'n' else 'way'   # через дорогу — пропускаємо
         if fr and to and isinstance(via, int):
             self.rels.append((fr, via, to, 1 if kind.startswith('only_') else 0))
+        elif via == 'way':
+            self.via_way += 1
 
     def way(self, w):
         t = w.tags
         h = t.get('highway')
         if h not in CI:
             return
-        if any(t.get(k) in CLOSED for k in ('access', 'vehicle', 'motor_vehicle', 'motorcar')):
-            return
         if t.get('area') == 'yes':
             return
-        o = t.get('oneway')
-        if o in ('reversible', 'alternating'):
+        f, b = car_dirs(t)
+        tags = {x.k: x.v for x in t}
+        # у звіт — лише те, що змінили нові правила: заборони в один бік і «лише громадський транспорт»
+        # (звичайні access=no/private, яких тисячі, відкидались і раніше)
+        old = {k: v for k, v in tags.items() if k in ACCESS or k == 'oneway'}
+        old_f, old_b = car_dirs({k: ('no' if v in ('no', 'private') else 'yes') if k in ACCESS else v for k, v in old.items()})
+        if (f, b) != (old_f, old_b):
+            keys = sorted(k for k in tags if k.split(':')[0] in ACCESS + ('bus', 'psv', 'oneway'))
+            self.report.append((tags.get('name') or '?', w.id, 'закрито' if not (f or b) else ('лише вперед' if f else 'лише назад'),
+                                ' '.join(f'{k}={tags[k]}' for k in keys)))
+        if not (f or b):
             return
         flags = 0
-        if o in ('yes', '1', 'true'):
+        if f and not b:
             flags |= 1
-        elif o == '-1':
+        elif b and not f:
             flags |= 2
         if t.get('junction') in ('roundabout', 'circular'):
             flags |= 4
@@ -140,6 +181,10 @@ def build(src, dst, bbox):
     with open(dst, 'w', encoding='utf-8') as f:
         json.dump(data, f, ensure_ascii=False, separators=(',', ':'))
     print(f'ways={len(r.ways)} nodes={len(lat)} names={len(names)} restrictions={len(rest)//4} -> {dst}')
+    print(f'заборон поворотів через дорогу (не враховано): {r.via_way}')
+    print(f'шляхів, закритих або односторонніх через обмеження доступу: {len(r.report)}')
+    for name, wid, what, tags in sorted(r.report):
+        print(f'  {name} (way {wid}): {what} — {tags}')
 
 
 if __name__ == '__main__':

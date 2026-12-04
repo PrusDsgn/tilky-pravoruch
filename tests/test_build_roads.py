@@ -1,0 +1,42 @@
+"""Тести збирача доріг: хто може їхати шляхом і в який бік. python3 -m unittest discover -s tests"""
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'build'))
+from build_roads import car_dirs  # noqa: E402
+
+
+class CarDirs(unittest.TestCase):
+    def test_zvychajna_doroha_v_obydva_boky(self):
+        self.assertEqual(car_dirs({'highway': 'primary'}), (True, True))
+
+    def test_odnostoronnia(self):
+        self.assertEqual(car_dirs({'oneway': 'yes'}), (True, False))
+        self.assertEqual(car_dirs({'oneway': '-1'}), (False, True))
+
+    def test_lyshe_dlia_avtobusiv(self):
+        self.assertEqual(car_dirs({'access': 'no', 'bus': 'designated'}), (False, False))
+        self.assertEqual(car_dirs({'motor_vehicle': 'no', 'psv': 'yes'}), (False, False))
+        self.assertEqual(car_dirs({'access': 'psv'}), (False, False))
+        self.assertEqual(car_dirs({'motor_vehicle': 'delivery'}), (False, False))
+
+    def test_avtobusna_smuha_v_odyn_bik(self):
+        # проти напрямку шляху — лише автобуси: легковикам лише вперед
+        self.assertEqual(car_dirs({'motor_vehicle:backward': 'no', 'bus:backward': 'designated'}), (True, False))
+        self.assertEqual(car_dirs({'vehicle:forward': 'no'}), (False, True))
+        self.assertEqual(car_dirs({'access:forward': 'psv'}), (False, True))
+
+    def test_odnostoronnia_i_zaborona_vpered_nikudy(self):
+        self.assertEqual(car_dirs({'oneway': 'yes', 'motor_vehicle:forward': 'no'}), (False, False))
+
+    def test_konkretnishyi_kliuch_dozvoliaie(self):
+        self.assertEqual(car_dirs({'access': 'no', 'motor_vehicle': 'yes'}), (True, True))
+        self.assertEqual(car_dirs({'access': 'destination'}), (True, True))
+
+    def test_reversyvna_ne_dlia_marshrutu(self):
+        self.assertEqual(car_dirs({'oneway': 'reversible'}), (False, False))
+
+
+if __name__ == '__main__':
+    unittest.main()
