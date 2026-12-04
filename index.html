@@ -199,7 +199,16 @@ map.on('click',e=>{if(!pick)return;$(pick).value=e.latlng.lat.toFixed(6)+','+e.l
 $('geo').onclick=()=>{try{navigator.geolocation.getCurrentPosition(p=>{$('a').value=p.coords.latitude.toFixed(6)+','+p.coords.longitude.toFixed(6);marks()},()=>st('Браузер не дав геолокацію'))}catch(e){st('Геолокація недоступна')}};
 
 const SPEED={motorway:90,trunk:70,primary:50,secondary:45,tertiary:40,unclassified:30,residential:25,living_street:10,motorway_link:50,trunk_link:40,primary_link:35,secondary_link:30,tertiary_link:30};
-const MIRRORS=['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://overpass.private.coffee/api/interpreter'];
+// Публічні сервери Overpass (без доменів .ru). Кожен має свій ліміт запитів, тому їх кілька.
+const MIRRORS=[
+  'https://overpass-api.de/api/interpreter',        // Німеччина, основний
+  'https://z.overpass-api.de/api/interpreter',      // Німеччина, окремий вузол
+  'https://lz4.overpass-api.de/api/interpreter',    // Німеччина, окремий вузол
+  'https://overpass.private.coffee/api/interpreter',// Австрія
+  'https://overpass.kumi.systems/api/interpreter',  // Швейцарія/Австрія
+  'https://overpass.openstreetmap.fr/api/interpreter', // Франція
+  'https://overpass.osm.jp/api/interpreter'         // Японія
+];
 // Кеш у браузері (IndexedDB): повторні маршрути в тому ж районі без завантаження
 const idb=()=>new Promise((ok,no)=>{try{const r=indexedDB.open('rightonly',1);r.onupgradeneeded=()=>r.result.createObjectStore('osm');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)}catch(e){no(e)}});
 async function idbGet(k){try{const db=await idb();return await new Promise(ok=>{const q=db.transaction('osm').objectStore('osm').get(k);q.onsuccess=()=>ok(q.result);q.onerror=()=>ok(null)})}catch(e){return null}}
@@ -223,8 +232,8 @@ async function fetchOSM(bb){
   // До трьох спроб: усі дзеркала паралельно, між спробами пауза (Overpass обмежує частоту запитів)
   for(let k=0;k<3;k++){
     if(k){for(let s=k*8;s>0;s--){st(`Сервери зайняті, повтор через ${s} с…`);await new Promise(r=>setTimeout(r,1000))}}
-    const all=MIRRORS.map(()=>new AbortController());
-    try{const d=await Promise.any(MIRRORS.map((u,i)=>one(u,all[i],all)));cache={key,data:d};idbPut(key,{ts:Date.now(),d});return d}catch(e){}
+    const all=MIRRORS.map(()=>new AbortController());const to=setTimeout(()=>all.forEach(c=>c.abort()),90000);
+    try{const d=await Promise.any(MIRRORS.map((u,i)=>one(u,all[i],all)));clearTimeout(to);cache={key,data:d};idbPut(key,{ts:Date.now(),d});return d}catch(e){clearTimeout(to)}
   }
   throw new Error('Не вдалося завантажити дані доріг. '+errs.filter(x=>!/скасовано/.test(x)).slice(-3).join('; '));
 }
