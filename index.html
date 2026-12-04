@@ -6,7 +6,7 @@
 <title>Тільки праворуч</title>
 <script>/* телефон вертикально → квиток стає нижньою шторкою; клас ставиться до першого малювання */
 document.documentElement.classList.toggle('m',matchMedia('(max-width:600px) and (orientation:portrait)').matches)</script>
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@6.21.0/dist/maplibre-gl.css">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200&icon_names=my_location">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto+Condensed:wght@400;500;700&family=Roboto+Mono:wght@400;500&display=swap">
@@ -79,7 +79,9 @@ button:focus-visible,textarea:focus-visible{outline:2px solid var(--lime);outlin
 #steps li::before{content:counter(st);color:#111;font-weight:500}
 #steps p{color:#888;font-size:11px;margin:0;padding:10px 16px 14px;border-top:var(--sep)}
 #map{position:fixed;inset:0;background:#d9d9d9}
-.tiles{filter:grayscale(1) contrast(1.15) brightness(1.05)}
+/* підказки на маркерах (замість тултипів Leaflet) */
+.tip .maplibregl-popup-content{padding:6px 8px;font:500 13px/1.3 var(--cond);color:var(--ink);border-radius:8px;box-shadow:0 1px 3px rgba(0,0,0,.25)}
+.stepmk{width:18px;height:18px;border-radius:50%;background:#fff;border:2.5px solid #111;box-sizing:border-box}
 .pin{width:26px;height:26px;background:var(--lime);display:grid;place-items:center}
 .pin svg{width:62%;height:62%;display:block}
 .pin.end{width:34px;height:34px}
@@ -103,8 +105,7 @@ button:focus-visible,textarea:focus-visible{outline:2px solid var(--lime);outlin
   .acts{margin-top:10px}.acts button{min-height:36px}.acts .sq{width:36px}
   .perf{margin:14px -16px 12px}
   .go{min-height:46px;font-size:18px}
-  .leaflet-right{right:env(safe-area-inset-right)}
-  .leaflet-bottom{bottom:env(safe-area-inset-bottom)}
+  .maplibregl-ctrl-bottom-right{right:env(safe-area-inset-right);bottom:env(safe-area-inset-bottom)}
 }
 
 /* ── Телефон вертикально (клас .m на <html>): мапа на весь екран, квиток — нижня шторка ──
@@ -133,10 +134,9 @@ button:focus-visible,textarea:focus-visible{outline:2px solid var(--lime);outlin
 .m .acts{margin-top:12px}
 .m #geo{display:none}
 .m .perf{margin:16px -20px 14px}
-.m .leaflet-control-zoom{display:none}
-.m .leaflet-top{top:env(safe-area-inset-top)}
-.m .leaflet-right{right:env(safe-area-inset-right)}
-.m .leaflet-top .leaflet-control-attribution{margin:0;font-size:10px;max-width:calc(100vw - 16px)}
+.m .maplibregl-ctrl-group{display:none}
+.m .maplibregl-ctrl-top-right{top:env(safe-area-inset-top);right:env(safe-area-inset-right)}
+.m .maplibregl-ctrl-top-right .maplibregl-ctrl-attrib{margin:0;font-size:10px;max-width:calc(100vw - 16px)}
 .m aside{z-index:1001}
 /* згорнутий стан: «звідки → куди» одним рядком + «Прокласти» поверх форми */
 .m .peek{display:block;position:absolute;z-index:2;left:0;right:0;top:24px;bottom:0;background:var(--card);border-radius:0 0 16px 16px;padding:0 20px;transition:opacity .22s}
@@ -207,9 +207,10 @@ button:focus-visible,textarea:focus-visible{outline:2px solid var(--lime);outlin
 <div id="pickbar" role="status" hidden><div class="pin" id="pickP"><svg viewBox="-10 -10 20 20"><g fill="#111"><rect x="-1.7" y="-10" width="3.4" height="20"/><rect x="-1.7" y="-10" width="3.4" height="20" transform="rotate(60)"/><rect x="-1.7" y="-10" width="3.4" height="20" transform="rotate(-60)"/></g></svg></div><span class="t" id="pickT">Торкнись мапи</span><button type="button" id="pickX">Скасувати</button></div>
 <div id="safe" aria-hidden="true" style="position:fixed;left:0;top:0;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)"></div>
 <div id="map"></div>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="router.js"></script>
-<script>
+<script type="module">
+// MapLibre 6 — лише ES-модуль; воркер підтягує сам (з іншого домену — через blob з import)
+import * as maplibregl from 'https://cdn.jsdelivr.net/npm/maplibre-gl@6.21.0/dist/maplibre-gl.mjs';
 {
 const $=id=>document.getElementById(id);
 // Роутер (граф доріг, пошук маршруту) — у router.js, щоб його бачили тести
@@ -217,31 +218,66 @@ const{SPEED,rad,dist,bear,decodeRegion,describe,bboxOf,solve,graphOf,planRegion}
 const st=t=>{$('st').textContent=t;if(busy){const m=/Завантажую дороги Львова|Завантажую дороги: \d+\/\d+|Завантажую дороги… [\d.]+ МБ|Завантажую|Шукаю адресу|Рахую|повтор через \d+ с/.exec(t);if(m){const s=m[0].replace(/^Завантажую$/,'Завантажую дороги').replace(/^Шукаю адресу$/,'Шукаю адресу').replace(/^Рахую$/,'Рахую маршрут');document.querySelectorAll('.go .lab').forEach(l=>l.textContent=s)}}};
 var busy=false;
 const isM=()=>document.documentElement.classList.contains('m');
-const map=L.map('map',{zoomControl:false}).setView([49.842,24.06],12);L.control.zoom({position:'bottomright'}).addTo(map);
-// Підкладка: свіжа мапа OpenStreetMap (оновлюється за хвилини після правок, тож нові дороги 2026 є).
-// Сервери OSM віддають плитки лише сайтам (з адресою https), тому для локального файлу — Esri,
-// і на Esri ж перемикаємось, якщо OSM почне відмовляти.
-const ESRI=['https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,opacity:.75,className:'tiles',attribution:'Tiles © Esri · Дороги © OpenStreetMap'}];
-let base;
-if(/^https?:/.test(location.protocol)){
-  base=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,opacity:.75,className:'tiles',attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(map);
-  let fails=0;base.on('tileerror',()=>{if(++fails===4){map.removeLayer(base);base=L.tileLayer(...ESRI).addTo(map);base.bringToBack()}});
-}else base=L.tileLayer(...ESRI).addTo(map);
-const cv=L.canvas({padding:.5});let roads=null;
+// Мапа (MapLibre). Зум на 1 менший, ніж був у Leaflet: тут плитки рахуються по 512 px, тож масштаб той самий.
+// Обертання й нахил вимкнені — увімкнуться лише в навігації.
+// Підкладка: свіжа мапа OpenStreetMap у сірому; якщо OSM почне відмовляти (або сторінка відкрита як файл) — Esri.
+// Шари задаються одразу, далі оновлюються лише їхні дані: дороги, маршрут, повтори, стрілки.
+const LL=p=>[p[1],p[0]];// [lat,lon] → [lon,lat] для MapLibre
+const EMPTY={type:'FeatureCollection',features:[]};
+const web=/^https?:/.test(location.protocol);
+const raster=(o)=>({type:'raster',paint:{'raster-opacity':.75,'raster-saturation':-1,'raster-contrast':.12,'raster-brightness-min':.05},...o});
+const line=(id,src,paint,o={})=>({id,type:'line',source:src,layout:{'line-join':'miter','line-cap':'butt'},paint,...o});
+const map=new maplibregl.Map({container:'map',center:[24.06,49.842],zoom:11,maxZoom:18,attributionControl:false,
+  dragRotate:false,pitchWithRotate:false,touchPitch:false,
+  style:{version:8,
+    sources:{
+      osm:{type:'raster',tiles:['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],tileSize:256,maxzoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'},
+      esri:{type:'raster',tiles:['https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}'],tileSize:256,maxzoom:19,attribution:'Tiles © Esri · Дороги © OpenStreetMap'},
+      roads:{type:'geojson',data:EMPTY},route:{type:'geojson',data:EMPTY},dup:{type:'geojson',data:EMPTY}},
+    layers:[
+      {id:'bg',type:'background',paint:{'background-color':'#d9d9d9'}},
+      raster({id:'osm',source:'osm',layout:{visibility:web?'visible':'none'}}),
+      raster({id:'esri',source:'esri',layout:{visibility:web?'none':'visible'}}),
+      line('roads-minor','roads',{'line-color':'#9a9a9a','line-width':1},{filter:['!',['get','big']]}),
+      line('roads-major','roads',{'line-color':'#6e6e6e','line-width':2.5},{filter:['get','big']}),
+      // Маршрут: лайм, зсунутий на 5 px праворуч по ходу руху (line-offset > 0 — праворуч від напрямку лінії).
+      // Коли маршрут проходить ту саму вулицю двічі в різні боки, лінії йдуть поруч, а не одна на одній.
+      line('route-casing','route',{'line-color':'#111','line-width':8,'line-opacity':.35,'line-offset':5}),
+      line('route-line','route',{'line-color':'#c8ff00','line-width':6,'line-offset':5}),
+      // повторні проїзди тієї ж ділянки — чорна пунктирна серцевина
+      line('route-dup','dup',{'line-color':'#111','line-width':2,'line-dasharray':['literal',[2,2.5]],'line-offset':5}),
+      // стрілки напрямку приблизно кожні 70 px
+      {id:'route-arrows',type:'symbol',source:'route',layout:{'symbol-placement':'line','symbol-spacing':70,'icon-image':'arrow',
+        'icon-rotation-alignment':'map','icon-allow-overlap':true,'icon-ignore-placement':true,'icon-offset':[0,5]}}]}});
+map.touchZoomRotate.disableRotation();map.keyboard.disableRotation();
+const zoomCtl=new maplibregl.NavigationControl({showCompass:false});
+let attrib=new maplibregl.AttributionControl({compact:false}),attribPos='bottom-right';
+map.addControl(attrib,'bottom-right');map.addControl(zoomCtl,'bottom-right');
+// Стрілка для маршруту: та сама, що була (чорна з лаймовою обводкою), повернута «вперед» уздовж лінії
+{const c=document.createElement('canvas');c.width=c.height=28;const x=c.getContext('2d');x.scale(2,2);x.translate(7,7);x.rotate(Math.PI/2);x.translate(-7,-7);
+  x.beginPath();x.moveTo(3,11);x.lineTo(7,3);x.lineTo(11,11);x.lineTo(7,8.5);x.closePath();x.fillStyle='#111';x.fill();x.strokeStyle='#c8ff00';x.lineWidth=1;x.stroke();
+  map.addImage('arrow',x.getImageData(0,0,28,28),{pixelRatio:2})}
+// Дані в джерело — коли стиль готовий
+const setData=(id,data)=>{const go=()=>map.getSource(id).setData(data);if(map.getSource(id))go();else map.once('load',go)};
+// OSM відмовляє 4 рази — перемикаємось на Esri
+{let fails=0;map.on('error',e=>{if(e.sourceId==='osm'&&++fails===4){map.setLayoutProperty('osm','visibility','none');map.setLayoutProperty('esri','visibility','visible')}})}
+// Маркери — DOM-елементи; підказка при наведенні замість тултипа Leaflet
+const tipPop=new maplibregl.Popup({closeButton:false,closeOnClick:false,offset:18,className:'tip'});
+function pin(ll,html,tip){const el=document.createElement('div');el.innerHTML=html;const m=new maplibregl.Marker({element:el.firstElementChild}).setLngLat(LL(ll)).addTo(map);
+  if(tip){const e=m.getElement();e.addEventListener('mouseenter',()=>tipPop.setLngLat(m.getLngLat()).setText(tip).addTo(map));e.addEventListener('mouseleave',()=>tipPop.remove())}
+  return m}
+const boundsOf=pts=>{let s=90,w=180,n=-90,e=-180;for(const[la,lo]of pts){s=Math.min(s,la);n=Math.max(n,la);w=Math.min(w,lo);e=Math.max(e,lo)}return[[w,s],[e,n]]};
 function drawRoads(d){
-  if(roads)map.removeLayer(roads);roads=L.layerGroup();
-  const N=new Map();for(const e of d.elements)if(e.type==='node')N.set(e.id,[e.lat,e.lon]);
-  // Дві мультилінії замість тисяч окремих шарів
+  const N=new Map();for(const e of d.elements)if(e.type==='node')N.set(e.id,[e.lon,e.lat]);
+  // Дві мультилінії замість тисяч окремих об'єктів
   const big=new Set(['motorway','trunk','primary','secondary','tertiary']),A=[],B=[];
   for(const w of d.elements){if(w.type!=='way')continue;
     const pts=w.nodes.map(n=>N.get(n)).filter(Boolean);if(pts.length<2)continue;
     (big.has(w.tags.highway.replace('_link',''))?A:B).push(pts)}
-  L.polyline(B,{renderer:cv,color:'#9a9a9a',weight:1,interactive:false}).addTo(roads);
-  L.polyline(A,{renderer:cv,color:'#6e6e6e',weight:2.5,interactive:false}).addTo(roads);
-  roads.addTo(map);if(line)line.bringToFront();
+  setData('roads',{type:'FeatureCollection',features:[{type:'Feature',properties:{big:false},geometry:{type:'MultiLineString',coordinates:B}},{type:'Feature',properties:{big:true},geometry:{type:'MultiLineString',coordinates:A}}]})
 }
-let mA,mB,line,pick=null,cache=null,graph=null,shown=null,timing='';
-let routed=null,curSteps=[],stepMk=null,leftMk=null;// routed — для підсумку «км · хв» у згорнутій шторці
+let mA,mB,pick=null,cache=null,graph=null,shown=null,timing='';
+let routed=null,curSteps=[],stepMk=null,leftMk=[];// routed — для підсумку «км · хв» у згорнутій шторці
 const parse=s=>{const p=s.split(',').map(Number);return p.length==2&&p.every(isFinite)?p:null};
 // Пошук адреси в кількох сервісах одночасно (без доменів .ru): Photon, Nominatim, OpenStreetMap через Overpass.
 // Результати зводяться в один список підказок; пріоритет — Львів і околиці.
@@ -291,7 +327,7 @@ for(const k of['a','b']){const box=$('s'+k);
     if(v.length<3||parse(v)){box.textContent='';return}
     tmr[k]=setTimeout(async()=>{const r=await search(v);if($(k).value.trim()!==v)return;
       box.innerHTML=r.length?r.map((x,i)=>`<button type="button" data-i="${i}">${esc(x.name)} <small>${(dist(x.ll,LV)/1000).toFixed(0)} км від центру</small></button>`).join(''):'<button type="button" disabled>Нічого не знайдено</button>';
-      box.querySelectorAll('button[data-i]').forEach(b=>b.onclick=()=>{const x=r[+b.dataset.i];$(k).value=x.name;fit($(k));found[k]={q:x.name,ll:x.ll,name:x.name};$('n'+k).textContent=x.name;box.textContent='';marks();map.panTo(x.ll)})},400)});
+      box.querySelectorAll('button[data-i]').forEach(b=>b.onclick=()=>{const x=r[+b.dataset.i];$(k).value=x.name;fit($(k));found[k]={q:x.name,ll:x.ll,name:x.name};$('n'+k).textContent=x.name;box.textContent='';marks();map.panTo(LL(x.ll))})},400)});
   $(k).addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();box.textContent='';$('go').click()}});
   $(k).addEventListener('blur',()=>setTimeout(()=>box.textContent='',250));
 }
@@ -305,9 +341,9 @@ async function resolve(k){
 const pos=k=>{const v=$(k).value.trim();return parse(v)||(found[k]&&found[k].q===v?found[k].ll:null)};
 function marks(){
   const a=pos('a'),b=pos('b');
-  if(mA)map.removeLayer(mA);if(mB)map.removeLayer(mB);
-  if(a)mA=L.marker(a,{icon:L.divIcon({className:'',html:'<div class="pin"><svg viewBox="-10 -10 20 20"><g fill="#111"><rect x="-1.7" y="-10" width="3.4" height="20"/><rect x="-1.7" y="-10" width="3.4" height="20" transform="rotate(60)"/><rect x="-1.7" y="-10" width="3.4" height="20" transform="rotate(-60)"/></g></svg></div>',iconSize:[26,26],iconAnchor:[13,13]})}).addTo(map).bindTooltip(found.a&&found.a.q===$('a').value.trim()?'Старт: '+found.a.name:'Старт');
-  if(b)mB=L.marker(b,{icon:L.divIcon({className:'',html:'<div class="pin end"><svg viewBox="-10 -10 20 20"><g fill="#111"><rect x="-1.7" y="-10" width="3.4" height="20"/><rect x="-1.7" y="-10" width="3.4" height="20" transform="rotate(60)"/><rect x="-1.7" y="-10" width="3.4" height="20" transform="rotate(-60)"/></g></svg></div>',iconSize:[34,34],iconAnchor:[17,17]})}).addTo(map).bindTooltip(found.b&&found.b.q===$('b').value.trim()?'Фініш: '+found.b.name:'Фініш');
+  if(mA)mA.remove();if(mB)mB.remove();mA=mB=null;
+  if(a)mA=pin(a,'<div class="pin"><svg viewBox="-10 -10 20 20"><g fill="#111"><rect x="-1.7" y="-10" width="3.4" height="20"/><rect x="-1.7" y="-10" width="3.4" height="20" transform="rotate(60)"/><rect x="-1.7" y="-10" width="3.4" height="20" transform="rotate(-60)"/></g></svg></div>',found.a&&found.a.q===$('a').value.trim()?'Старт: '+found.a.name:'Старт');
+  if(b)mB=pin(b,'<div class="pin end"><svg viewBox="-10 -10 20 20"><g fill="#111"><rect x="-1.7" y="-10" width="3.4" height="20"/><rect x="-1.7" y="-10" width="3.4" height="20" transform="rotate(60)"/><rect x="-1.7" y="-10" width="3.4" height="20" transform="rotate(-60)"/></g></svg></div>',found.b&&found.b.q===$('b').value.trim()?'Фініш: '+found.b.name:'Фініш');
   peekSync();
 }
 // Короткі назви для згорнутої шторки: «На Нивах 11 → Emily Resort»
@@ -329,10 +365,10 @@ $('pickA').onclick=()=>pickOn('a');
 $('pickB').onclick=()=>pickOn('b');
 $('pickX').onclick=()=>{pick=null;st('Вибір точки скасовано.');pickOff()};
 addEventListener('keydown',e=>{if(e.key==='Escape'&&pick)$('pickX').click()});
-map.on('click',e=>{if(!pick)return;$(pick).value=e.latlng.lat.toFixed(6)+','+e.latlng.lng.toFixed(6);$('n'+pick).textContent='Точка на мапі';fit($(pick));pick=null;marks();st('Точку поставлено. Натисни «Прокласти».');pickOff()});
+map.on('click',e=>{if(!pick)return;$(pick).value=e.lngLat.lat.toFixed(6)+','+e.lngLat.lng.toFixed(6);$('n'+pick).textContent='Точка на мапі';fit($(pick));pick=null;marks();st('Точку поставлено. Натисни «Прокласти».');pickOff()});
 function useGeo(){try{navigator.geolocation.getCurrentPosition(p=>{const ll=[p.coords.latitude,p.coords.longitude];
     $('a').value=ll.map(x=>x.toFixed(6)).join(',');$('na').textContent='Моє місцезнаходження';fit($('a'));marks();
-    if(isM())focusPt(ll,Math.max(map.getZoom(),15))},
+    if(isM())focusPt(ll,Math.max(map.getZoom(),14))},
   ()=>{st('Браузер не дав геолокацію');if(isM())setSheet('half')})}catch(e){st('Геолокація недоступна');if(isM())setSheet('half')}}
 $('geo').onclick=useGeo;$('geo2').onclick=useGeo;
 $('zin').onclick=()=>map.zoomIn();$('zout').onclick=()=>map.zoomOut();
@@ -402,43 +438,16 @@ async function fetchOSM(bb){
     throw new Error(`Не вдалося завантажити ${failed} з ${tiles.length} частин району. `+uniq.join('; '))}
   const data={elements:[...els.values()]};cache={key,data};return data;
 }
-// Маршрут: суцільна лаймова лінія, зсунутий на 5 px вправо по ходу руху.
-// Коли маршрут проходить ту саму вулицю двічі в різні боки, лінії йдуть поруч, а не одна на одній.
-// Стрілки показують напрямок; повторні проїзди тієї ж ділянки мають білу пунктирну серцевину.
+// Маршрут на мапі: лінія + окремо ділянки, які маршрут проходить удруге (для пунктирної серцевини)
 let routePts=null;
 function drawRoute(){
-  if(!routePts)return;const pts=routePts;
-  if(line)map.removeLayer(line);line=L.featureGroup();
-  const cum=[0];for(let i=1;i<pts.length;i++)cum.push(cum[i-1]+dist(pts[i-1],pts[i]));const tot=cum[cum.length-1]||1;
-  const col=()=>'#c8ff00';
-  const z=map.getZoom(),OFF=5;
+  const pts=routePts||[];
   const seen=new Map(),key=(a,b)=>[a,b].map(p=>p[0].toFixed(6)+','+p[1].toFixed(6)).sort().join('|');
   for(let i=1;i<pts.length;i++){const k=key(pts[i-1],pts[i]);seen.set(k,(seen.get(k)||0)+1)}
-  // Зсув вправо з "митровими" з'єднаннями: сусідні відрізки сходяться в одній точці, без виступів і щілин
-  const P=pts.map(p=>map.project(p,z)),U=[];
-  for(let i=1;i<P.length;i++){const dx=P[i].x-P[i-1].x,dy=P[i].y-P[i-1].y,l=Math.hypot(dx,dy)||1;U.push([-dy/l,dx/l])}
-  const V=[[]];// V[i] — зсунуті точки для вершини i (1 або 2 точки)
-  const off=(p,n)=>map.unproject([p.x+n[0]*OFF,p.y+n[1]*OFF],z);
-  V[0]=[off(P[0],U[0])];
-  for(let i=1;i<P.length-1;i++){const n1=U[i-1],n2=U[i],c=1+n1[0]*n2[0]+n1[1]*n2[1];
-    if(c<0.5)V[i]=[off(P[i],n1),off(P[i],n2)]; // гострий кут/розворот — зріз замість довгого шипа
-    else V[i]=[off(P[i],[(n1[0]+n2[0])/c,(n1[1]+n2[1])/c])]}
-  V[P.length-1]=[off(P[P.length-1],U[U.length-1])];
-  const flat=V.flat();
-  const segs=[];for(let i=1;i<P.length;i++){const a=V[i-1][V[i-1].length-1],b=V[i][0];segs.push([a,b,col(),seen.get(key(pts[i-1],pts[i]))>1])}
-  L.polyline(flat,{color:'#111',weight:8,opacity:.35,lineJoin:'miter',lineCap:'butt',interactive:false}).addTo(line);
-  L.polyline(flat,{color:col(),weight:6,opacity:1,lineJoin:'miter',lineCap:'butt',interactive:false}).addTo(line);
-  for(const[a,b,,dup]of segs)if(dup)L.polyline([a,b],{color:'#111',weight:2,dashArray:'4 5',interactive:false}).addTo(line);
-  // стрілки приблизно кожні 70 px екрана
-  const step=70*40075016*Math.cos(rad(pts[0][0]))/(256*2**z);let next=step/2,j=0;
-  for(let i=1;i<pts.length;i++){while(next<=cum[i]){const k=(next-cum[i-1])/((cum[i]-cum[i-1])||1),s=segs[i-1];
-      const p=[s[0].lat+(s[1].lat-s[0].lat)*k,s[0].lng+(s[1].lng-s[0].lng)*k],ang=bear(pts[i-1],pts[i]);
-      L.marker(p,{interactive:false,icon:L.divIcon({className:'',iconSize:[14,14],iconAnchor:[7,7],
-        html:`<svg width="14" height="14" viewBox="0 0 14 14" style="transform:rotate(${ang}deg)"><path d="M3 11 L7 3 L11 11 L7 8.5Z" fill="#111" stroke="#c8ff00" stroke-width="1"/></svg>`})}).addTo(line);
-      next+=step}}
-  line.addTo(map);
+  const dups=[];for(let i=1;i<pts.length;i++)if(seen.get(key(pts[i-1],pts[i]))>1)dups.push([LL(pts[i-1]),LL(pts[i])]);
+  setData('route',pts.length>1?{type:'Feature',properties:{},geometry:{type:'LineString',coordinates:pts.map(LL)}}:EMPTY);
+  setData('dup',dups.length?{type:'Feature',properties:{},geometry:{type:'MultiLineString',coordinates:dups}}:EMPTY);
 }
-map.on('zoomend',drawRoute);
 
 
 
@@ -467,11 +476,11 @@ async function run(){
     timing=`дані ${((t1-t0)/1000).toFixed(1)} с · розрахунок ${((t2-t1)/1000).toFixed(1)} с`;
     if(!p){st('Маршрут не знайшовся навіть з лівими поворотами: точка, мабуть, на дорозі без проїзду. Постав її на сусідній вулиці.');return}
     const pts=[g.N.get(g.E[p[0]].u),...p.map(e=>g.N.get(g.E[e].v))];
-    routePts=pts;drawRoute();if(stepMk){map.removeLayer(stepMk);stepMk=null}
+    routePts=pts;drawRoute();if(stepMk){stepMk.remove();stepMk=null}
     const r=describe(g,p,mode.lim),rights=r.steps.filter(x=>/^Праворуч|кільце/.test(x.txt)).length,lefts=r.steps.filter(x=>x.left);
     $('vD').textContent=km(r.total);$('vT').textContent='~'+Math.round(r.time/60)+' хв';$('vR').textContent=rights;$('vL').textContent=lefts.length;
     // неминучі ліві — на мапі
-    if(leftMk)map.removeLayer(leftMk);leftMk=L.layerGroup(lefts.map(x=>L.marker(x.at,{icon:L.divIcon({className:'',html:'<div class="lmk"><svg viewBox="0 0 24 24"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20z" fill="#c8ff00"/></svg></div>',iconSize:[22,22],iconAnchor:[11,11]})}).bindTooltip(x.txt))).addTo(map);
+    for(const m of leftMk)m.remove();leftMk=lefts.map(x=>pin(x.at,'<div class="lmk"><svg viewBox="0 0 24 24"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20z" fill="#c8ff00"/></svg></div>',x.txt));
     // Список кроків ховається в дроп-даун; стан (відкрито/закрито) зберігається між маршрутами
     const wasOpen=$('steps').querySelector('details')?.open??true;curSteps=r.steps;
     $('steps').innerHTML=`<details${wasOpen?' open':''}><summary><span>Кроки маршруту <small>${r.steps.length}</small></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6z" fill="#111"/></svg></summary><ol>`+
@@ -481,24 +490,25 @@ async function run(){
     st(nmA+' → '+nmB+'. '+(nL?'Розворотів немає, '+wL+' ('+timing+').':'Лівих поворотів і розворотів немає ('+timing+').')+mode.n);
     routed={a:$('a').value.trim(),b:$('b').value.trim(),txt:km(r.total)+' · ~'+Math.round(r.time/60)+' хв'+(nL?' · '+wL:'')};peekSync();
     // Телефон: шторка згортається з підсумком, маршрут вписується над нею. Десктоп — як було.
-    if(isM()){setSheet('peek');map.fitBounds(L.latLngBounds(pts),{paddingTopLeft:[24,V.st+32],paddingBottomRight:[24+V.sr,V.peek+20]})}
+    if(isM()){setSheet('peek');map.fitBounds(boundsOf(pts),{padding:{top:V.st+32,left:24,right:24+V.sr,bottom:V.peek+20}})}
     else{const rc=sh.getBoundingClientRect(),wide=rc.width<innerWidth*.6;
-      map.fitBounds(L.latLngBounds(pts),wide?{paddingTopLeft:[rc.right+40,40],paddingBottomRight:[40,40]}:{paddingTopLeft:[20,Math.min(rc.height+24,innerHeight*.6)],paddingBottomRight:[20,20]})}
+      map.fitBounds(boundsOf(pts),{padding:wide?{top:40,left:rc.right+40,right:40,bottom:40}:{top:Math.min(rc.height+24,innerHeight*.6),left:20,right:20,bottom:20}})}
     return true;
   }catch(e){st(e.message)}
 }
 // Тап по кроку: мапа наближається до точки маневру, на телефоні шторка згортається
 $('steps').addEventListener('click',e=>{const li=e.target.closest('li[data-i]');if(!li)return;const s=curSteps[+li.dataset.i];if(!s||!s.at)return;
   $('steps').querySelectorAll('li.on').forEach(x=>x.classList.remove('on'));li.classList.add('on');
-  if(stepMk)map.removeLayer(stepMk);
-  stepMk=L.circleMarker(s.at,{radius:9,color:'#111',weight:2.5,fillColor:'#fff',fillOpacity:1,interactive:false}).addTo(map);
-  if(isM())setSheet('peek');focusPt(s.at,17)});
+  if(stepMk)stepMk.remove();
+  stepMk=pin(s.at,'<div class="stepmk"></div>');
+  if(isM())setSheet('peek');focusPt(s.at,16)});
 $('steps').addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.matches('li[data-i]')){e.preventDefault();e.target.click()}});
 // Центрує точку у видимій частині мапи: над шторкою на телефоні, праворуч від квитка на десктопі
-function focusPt(ll,z){const p=map.project(ll,z);
-  if(isM())p.y+=(V.peek-V.st)/2;
-  else{const rc=sh.getBoundingClientRect();if(rc.width<innerWidth*.6)p.x-=rc.right/2}
-  map.flyTo(map.unproject(p,z),z,{duration:.6})}
+// offset, а не padding: padding у MapLibre «липкий» і додався б до наступних fitBounds
+function focusPt(ll,z){let off=[0,0];
+  if(isM())off=[0,-(V.peek-V.st)/2];
+  else{const rc=sh.getBoundingClientRect();if(rc.width<innerWidth*.6)off=[rc.right/2,0]}
+  map.flyTo({center:LL(ll),zoom:z,offset:off,duration:600})}
 
 // ── Нижня шторка (телефон вертикально) ──
 // V — видима висота шторки для кожного стану; рух лише через transform, без зміни висоти.
@@ -527,10 +537,10 @@ function setSheet(s,o={}){if(!isM())return;
 const still=fn=>{root.classList.add('drag');fn();requestAnimationFrame(()=>requestAnimationFrame(()=>root.classList.remove('drag')))};
 function mode(){const m=MQ.matches;root.classList.toggle('m',m);
   for(const k of['a','b']){$(k).rows=m?1:2;if(m)$(k).setAttribute('wrap','off');else $(k).removeAttribute('wrap');fit($(k))}
-  const ap=m?'topright':'bottomright';if(map.attributionControl.getPosition()!==ap)map.attributionControl.setPosition(ap);
+  const ap=m?'top-right':'bottom-right';if(attribPos!==ap){map.removeControl(attrib);attrib=new maplibregl.AttributionControl({compact:false});attribPos=ap;map.addControl(attrib,ap)}
   if(m)still(()=>{measure();setSheet(S==='hidden'&&$('pickbar').hidden?'half':S,{keep:true})});
   else{sh.style.transform='';fab.style.transform='';sh.classList.remove('open');pk.inert=false;$('pickbar').hidden=true}
-  perfY();setTimeout(()=>map.invalidateSize(),60)}
+  perfY();setTimeout(()=>map.resize(),60)}
 MQ.addEventListener?MQ.addEventListener('change',mode):MQ.addListener(mode);
 addEventListener('resize',()=>{if(isM()&&!(D&&D.on))still(()=>{measure();apply(V[S])})});
 new ResizeObserver(()=>{if(isM()&&!(D&&D.on)){measure();apply(V[S])}}).observe(tk);
