@@ -583,24 +583,30 @@ async function wakeOn(){if(!nav||wake||document.visibilityState!=='visible')retu
 function wakeOff(){if(wake){wake.release().catch(()=>{});wake=null}}
 function navStart(){if(!routePts||nav)return;
   if(!navigator.geolocation){st('Геолокація недоступна в цьому браузері');return}
-  nav={rt:NV.prep(routePts,curSteps),prev:null,off:{n:0},car:null,seen:false,hd:0,last:null,cam:null,at:null,follow:true,box:[$('vD').textContent,$('vT').textContent]};
+  nav={rt:NV.prep(routePts,curSteps),prev:null,off:{n:0},car:null,seen:false,hd:0,last:null,cam:null,at:null,follow:true,any:false,err:false,t0:Date.now(),box:[$('vD').textContent,$('vT').textContent]};
   root.classList.add('nav');plate('car','Шукаю GPS…',GPS_HINT);
   $('pkA').textContent=routed?routed.txt:'';$('pkM').textContent=GPS_HINT;$('pkM').classList.remove('on');
   peekSync();if(isM())setSheet('peek');
-  nav.watch=navigator.geolocation.watchPosition(onFix,onGeoErr,{enableHighAccuracy:true,maximumAge:0,timeout:20000});wakeOn()}
-function navStop(){if(!nav)return;navigator.geolocation.clearWatch(nav.watch);wakeOff();if(nav.car)nav.car.remove();setData('acc',EMPTY);
+  // Поки GPS ловить супутники (у приміщенні на iPhone — довго), показуємо, скільки чекаємо
+  nav.tick=setInterval(()=>{if(!nav||nav.any||nav.denied)return;const t=Math.round((Date.now()-nav.t0)/1000);
+    plate('car',(nav.err?'Немає сигналу GPS':'Шукаю GPS…')+' '+t+' с',t>=15?'У приміщенні GPS ловить погано — підійди до вікна або вийди надвір':GPS_HINT)},1000);
+  // Одразу — приблизна позиція (остання відома до 5 хв або по Wi-Fi), щоб авто з'явилось, поки чекаємо точну
+  navigator.geolocation.getCurrentPosition(p=>{if(nav&&!nav.any)onFix(p)},()=>{},{enableHighAccuracy:false,maximumAge:300000,timeout:10000});
+  // Точна — GPS; допускаємо позицію віком до 5 с, щоб не чекати нового зчитування, якщо свіже вже є
+  nav.watch=navigator.geolocation.watchPosition(onFix,onGeoErr,{enableHighAccuracy:true,maximumAge:5000,timeout:30000});wakeOn()}
+function navStop(){if(!nav)return;navigator.geolocation.clearWatch(nav.watch);clearInterval(nav.tick);wakeOff();if(nav.car)nav.car.remove();setData('acc',EMPTY);
   $('vD').textContent=nav.box[0];$('vT').textContent=nav.box[1];nav=null;root.classList.remove('nav');$('navbar').hidden=true;$('recenter').hidden=true;
   // мапа назад рівна: без нахилу, повороту й відступів камери
   map.setPadding({top:0,bottom:0,left:0,right:0});map.easeTo({pitch:0,bearing:0,duration:600});peekSync()}
 function onGeoErr(e){if(!nav)return;
-  if(e.code===1)plate('car','Немає доступу до геолокації','Дозволь геолокацію для цього сайту в налаштуваннях браузера');
-  else if(nav.prev==null)plate('car','Немає сигналу GPS','Чекаю на позицію… '+GPS_HINT)}
+  if(e.code===1){nav.denied=true;plate('car','Немає доступу до геолокації','iPhone: Параметри → Приватність → Служби локації → Safari — «Коли використовується»')}
+  else nav.err=true}
 // квадрат авто стоїть рівно, повертається лише стрілка (з поправкою на поворот мапи)
 const carTurn=()=>{if(nav&&nav.car)nav.car.getElement().firstElementChild.style.transform=`rotate(${nav.hd-map.getBearing()}deg)`};
 map.on('rotate',carTurn);
 function accCircle(ll,r){const c=[];for(let i=0;i<=32;i++){const a=i/32*2*Math.PI;c.push([ll[1]+r*Math.sin(a)/(111320*Math.cos(rad(ll[0]))),ll[0]+r*Math.cos(a)/111320])}
   setData('acc',{type:'Feature',properties:{},geometry:{type:'Polygon',coordinates:[c]}})}
-function onFix(p){if(!nav)return;const c=p.coords,fix={ll:[c.latitude,c.longitude],acc:c.accuracy,heading:c.heading,speed:c.speed};
+function onFix(p){if(!nav)return;nav.any=true;const c=p.coords,fix={ll:[c.latitude,c.longitude],acc:c.accuracy,heading:c.heading,speed:c.speed};
   const f=NV.snap(nav.rt,fix,nav.prev);if(f.ok)nav.prev=f.s;
   nav.off=NV.offRoute(nav.off,{off:f.off,acc:fix.acc});
   const on=f.ok&&!nav.off.out,ll=on?f.ll:fix.ll;
@@ -610,7 +616,7 @@ function onFix(p){if(!nav)return;const c=p.coords,fix={ll:[c.latitude,c.longitud
   if(!nav.car){const el=document.createElement('div');el.className='carmk';el.innerHTML=ICON.car;nav.car=new maplibregl.Marker({element:el}).setLngLat(LL(ll)).addTo(map)}
   nav.car.setLngLat(LL(ll));carTurn();nav.car.getElement().classList.toggle('lost',!on);accCircle(fix.ll,fix.acc);
   if(nav.off.out)plate('car','Ти не на маршруті','Повернись на маршрут');
-  else if(nav.prev==null)plate('car','Слабкий сигнал GPS','Точність ±'+Math.round(fix.acc)+' м — чекаю кращої');
+  else if(nav.prev==null)plate('car','Слабкий сигнал GPS','Точність ±'+Math.round(fix.acc)+' м, потрібно ±30 м'+(fix.acc>60?' — у приміщенні ловить погано':''));
   else{const n=NV.next(nav.rt,nav.prev),m=mv(n.step.txt);
     if(m.ic==='fin'&&n.dist<25)plate('fin','Ви на місці','');
     else plate(m.ic,'Через '+fmtD(n.dist)+' '+m.a,m.st+(f.ok?'':' · слабкий сигнал'));
