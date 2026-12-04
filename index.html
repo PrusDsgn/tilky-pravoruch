@@ -112,7 +112,7 @@ button:focus-visible,textarea:focus-visible{outline:2px solid var(--lime);outlin
 <script>
 {
 const $=id=>document.getElementById(id);
-const st=t=>{$('st').textContent=t;if(busy){const m=/Завантажую дороги: \d+\/\d+|Завантажую дороги… [\d.]+ МБ|Завантажую|Шукаю адресу|Рахую|повтор через \d+ с/.exec(t);if(m)$('go').querySelector('.lab').textContent=m[0].replace(/^Завантажую$/,'Завантажую дороги').replace(/^Шукаю адресу$/,'Шукаю адресу').replace(/^Рахую$/,'Рахую маршрут')}};
+const st=t=>{$('st').textContent=t;if(busy){const m=/Завантажую дороги Львова|Завантажую дороги: \d+\/\d+|Завантажую дороги… [\d.]+ МБ|Завантажую|Шукаю адресу|Рахую|повтор через \d+ с/.exec(t);if(m)$('go').querySelector('.lab').textContent=m[0].replace(/^Завантажую$/,'Завантажую дороги').replace(/^Шукаю адресу$/,'Шукаю адресу').replace(/^Рахую$/,'Рахую маршрут')}};
 var busy=false;
 const map=L.map('map',{zoomControl:false}).setView([49.842,24.06],12);L.control.zoom({position:'bottomright'}).addTo(map);
 L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,opacity:.75,className:'tiles',attribution:'Tiles © Esri · Дороги © OpenStreetMap'}).addTo(map);
@@ -213,7 +213,52 @@ const MIRRORS=[
 const idb=()=>new Promise((ok,no)=>{try{const r=indexedDB.open('rightonly',1);r.onupgradeneeded=()=>r.result.createObjectStore('osm');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)}catch(e){no(e)}});
 async function idbGet(k){try{const db=await idb();return await new Promise(ok=>{const q=db.transaction('osm').objectStore('osm').get(k);q.onsuccess=()=>ok(q.result);q.onerror=()=>ok(null)})}catch(e){return null}}
 async function idbPut(k,v){try{const db=await idb();db.transaction('osm','readwrite').objectStore('osm').put(v,k)}catch(e){}}
-// Район маршруту ріжеться на невеликі шматки (~4×4 км). Маленькі запити рідше падають з 502/504,
+
+// Готовий файл доріг Львова й передмість. Його раз на тиждень збирає GitHub з вивантаження
+// OpenStreetMap (Geofabrik) — див. build/ і .github/workflows/roads.yml у репозиторії.
+// Сторінка тягне його фоном одразу після відкриття, тож до натискання «Прокласти» дороги вже є.
+const REGION={bbox:[49.65,23.70,50.10,24.40],file:'data/roads-lviv.json',
+  urls(){const u=[];if(/^https?:/.test(location.protocol))u.push(new URL(this.file,location.href).href);
+    u.push('https://prusdsgn.github.io/tilky-pravoruch/'+this.file,'https://raw.githubusercontent.com/PrusDsgn/tilky-pravoruch/main/'+this.file);
+    return[...new Set(u)]}};
+function decodeRegion(z){
+  const n=z.lat.length,S=z.scale,lat=new Float64Array(n),lon=new Float64Array(n);let a=0,b=0;
+  for(let i=0;i<n;i++){a+=z.lat[i];b+=z.lon[i];lat[i]=a/S;lon[i]=b/S}
+  const W=z.ways,ways=[];let p=0,prev=0;
+  while(p<W.length){const c=W[p++],f=W[p++],nm=W[p++],k=W[p++],nodes=new Int32Array(k);
+    for(let j=0;j<k;j++){prev+=W[p++];nodes[j]=prev}ways.push({c,f,nm,nodes})}
+  return{bbox:z.bbox,generated:z.generated,classes:z.classes,names:z.names,lat,lon,ways};
+}
+let regionP=null;
+function loadRegion(){
+  if(!regionP)regionP=(async()=>{
+    for(const u of REGION.urls()){try{const r=await fetch(u);if(!r.ok)continue;return decodeRegion(await r.json())}catch(e){}}
+    return null})();
+  return regionP;
+}
+const inRegion=(p,m=.01)=>p[0]>REGION.bbox[0]+m&&p[0]<REGION.bbox[2]-m&&p[1]>REGION.bbox[1]+m&&p[1]<REGION.bbox[3]-m;
+// Вирізає з файлу лише дороги в районі маршруту — граф будується швидко і не їсть пам'ять телефона
+const subCache=new Map();
+function regionSubset(Rg,bb){
+  const key=bb.join();if(subCache.has(key))return subCache.get(key);
+  const[s,w,n,e]=bb,inb=i=>Rg.lat[i]>=s&&Rg.lat[i]<=n&&Rg.lon[i]>=w&&Rg.lon[i]<=e;
+  const els=[],used=new Set();
+  Rg.ways.forEach((wy,id)=>{let hit=false;for(const i of wy.nodes)if(inb(i)){hit=true;break}
+    if(!hit)return;const tags={highway:Rg.classes[wy.c]};
+    if(wy.f&1)tags.oneway='yes';else if(wy.f&2)tags.oneway='-1';if(wy.f&4)tags.junction='roundabout';if(wy.nm)tags.name=Rg.names[wy.nm-1];
+    els.push({type:'way',id,tags,nodes:Array.from(wy.nodes)});for(const i of wy.nodes)used.add(i)});
+  for(const i of used)els.push({type:'node',id:i,lat:Rg.lat[i],lon:Rg.lon[i]});
+  const d={elements:els};subCache.clear();subCache.set(key,d);return d;
+}
+async function getRoads(bb,a,b){
+  if(inRegion(a)&&inRegion(b)){
+    st('Завантажую дороги Львова…');const Rg=await loadRegion();
+    if(Rg)return regionSubset(Rg,bb);
+  }
+  return fetchOSM(bb);
+}
+setTimeout(()=>{loadRegion().then(Rg=>{if(!busy&&Rg)st('Дороги Львова готові ('+Rg.generated.slice(0,10)+'). Пиши адресу або координати і натисни «Прокласти».')})},300);
+// Запасний шлях поза Львовом: Overpass. Район маршруту ріжеться на невеликі шматки (~4×4 км). Маленькі запити рідше падають з 502/504,
 // кожен шматок пробує сервери по черзі, і кожен кешується окремо — сусідні маршрути беруть його з кешу.
 async function fetchOSM(bb){
   const key=bb.join();if(cache&&cache.key===key)return cache.data;
@@ -233,14 +278,14 @@ async function fetchOSM(bb){
     finally{clearTimeout(to)}};
   const getTile=async(t,i)=>{const tk='t:'+t.join();
     const saved=await idbGet(tk);if(saved&&Date.now()-saved.ts<7*864e5)return saved.d;
-    for(let round=0;round<2;round++){
-      if(round)await new Promise(r=>setTimeout(r,4000));
+    // один прохід по серверах, без повторних хвиль: перевантажені сервери банять за наполегливі повтори
+    {
       for(let k=0;k<MIRRORS.length;k++){const u=MIRRORS[(i+k)%MIRRORS.length];
         try{const d=await one(u,t);idbPut(tk,{ts:Date.now(),d});return d}catch(e){}}}
     throw new Error('tile')};
-  // по 3 шматки одночасно, кожен на іншому сервері
+  // по 2 шматки одночасно, кожен на іншому сервері
   let next=0,failed=0;
-  await Promise.all([0,1,2].map(async()=>{while(next<tiles.length){const i=next++;
+  await Promise.all([0,1].map(async()=>{while(next<tiles.length){const i=next++;
     try{const d=await getTile(tiles[i],i);for(const e of d.elements)els.set(e.type[0]+e.id,e)}catch(e){failed++}
     done++;prog()}}));
   if(failed){const uniq=[...new Set(errs)].slice(-4);
@@ -359,7 +404,7 @@ async function run(){
   // Менший запас навколо точок + прив'язка до сітки 0.02°, щоб кеш спрацьовував для сусідніх точок
   const G=.02,fl=x=>+(Math.floor(x/G)*G).toFixed(2),ce=x=>+(Math.ceil(x/G)*G).toFixed(2);
   const bb=[fl(Math.min(a[0],b[0])-.012),fl(Math.min(a[1],b[1])-.018),ce(Math.max(a[0],b[0])+.012),ce(Math.max(a[1],b[1])+.018)];
-  try{const t0=performance.now();const d=await fetchOSM(bb);const t1=performance.now();
+  try{const t0=performance.now();const d=await getRoads(bb,a,b);const t1=performance.now();
     st('Рахую маршрут…');await new Promise(r=>setTimeout(r,30));
     if(!graph||graph.d!==d){graph={d,g:build(d)};drawRoads(d)}
     const g=graph.g,SS=nearestK(g,a,3),TT=nearestK(g,b,3);
