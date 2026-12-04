@@ -112,7 +112,7 @@ button:focus-visible,textarea:focus-visible{outline:2px solid var(--lime);outlin
 <script>
 {
 const $=id=>document.getElementById(id);
-const st=t=>{$('st').textContent=t;if(busy){const m=/Завантажую дороги… [\d.]+ МБ|Завантажую|Шукаю адресу|Рахую|повтор через \d+ с/.exec(t);if(m)$('go').querySelector('.lab').textContent=m[0].replace(/^Завантажую$/,'Завантажую дороги').replace(/^Шукаю адресу$/,'Шукаю адресу').replace(/^Рахую$/,'Рахую маршрут')}};
+const st=t=>{$('st').textContent=t;if(busy){const m=/Завантажую дороги: \d+\/\d+|Завантажую дороги… [\d.]+ МБ|Завантажую|Шукаю адресу|Рахую|повтор через \d+ с/.exec(t);if(m)$('go').querySelector('.lab').textContent=m[0].replace(/^Завантажую$/,'Завантажую дороги').replace(/^Шукаю адресу$/,'Шукаю адресу').replace(/^Рахую$/,'Рахую маршрут')}};
 var busy=false;
 const map=L.map('map',{zoomControl:false}).setView([49.842,24.06],12);L.control.zoom({position:'bottomright'}).addTo(map);
 L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,opacity:.75,className:'tiles',attribution:'Tiles © Esri · Дороги © OpenStreetMap'}).addTo(map);
@@ -213,29 +213,39 @@ const MIRRORS=[
 const idb=()=>new Promise((ok,no)=>{try{const r=indexedDB.open('rightonly',1);r.onupgradeneeded=()=>r.result.createObjectStore('osm');r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)}catch(e){no(e)}});
 async function idbGet(k){try{const db=await idb();return await new Promise(ok=>{const q=db.transaction('osm').objectStore('osm').get(k);q.onsuccess=()=>ok(q.result);q.onerror=()=>ok(null)})}catch(e){return null}}
 async function idbPut(k,v){try{const db=await idb();db.transaction('osm','readwrite').objectStore('osm').put(v,k)}catch(e){}}
+// Район маршруту ріжеться на невеликі шматки (~4×4 км). Маленькі запити рідше падають з 502/504,
+// кожен шматок пробує сервери по черзі, і кожен кешується окремо — сусідні маршрути беруть його з кешу.
 async function fetchOSM(bb){
   const key=bb.join();if(cache&&cache.key===key)return cache.data;
-  const saved=await idbGet(key);if(saved&&Date.now()-saved.ts<7*864e5){cache={key,data:saved.d};return saved.d}
-  const q=`[out:json][timeout:90];way["highway"~"^(${Object.keys(SPEED).join('|')})$"]["access"!~"^(no|private)$"]["motor_vehicle"!~"^(no|private)$"](${bb.join(',')});out body qt;>;out skel qt;`;
-  st('Завантажую дороги з OpenStreetMap…');
-  const errs=[];
-  const one=async(u,ctl,all)=>{let r;
-    try{r=await fetch(u,{method:'POST',body:'data='+encodeURIComponent(q),headers:{'Content-Type':'application/x-www-form-urlencoded'},signal:ctl.signal})}
-    catch(e){errs.push(new URL(u).host+': '+(e.name==='AbortError'?'скасовано':'немає зв\'язку'));throw e}
-    if(!r.ok){errs.push(new URL(u).host+': '+r.status+(r.status==429?' (забагато запитів)':r.status==504?' (сервер зайнятий)':''));throw 0}
-    const rd=r.body.getReader(),parts=[];let n=0;
-    for(;;){const{done,value}=await rd.read();if(done)break;parts.push(value);n+=value.length;st('Завантажую дороги… '+(n/1048576).toFixed(1)+' МБ')}
-    all.forEach(c=>c!==ctl&&c.abort());
-    const d=JSON.parse(await new Blob(parts).text());
-    if(!d.elements||!d.elements.length){errs.push(new URL(u).host+': порожня відповідь'+(d.remark?' — '+d.remark:''));throw 0}
-    return d};
-  // До трьох спроб: усі дзеркала паралельно, між спробами пауза (Overpass обмежує частоту запитів)
-  for(let k=0;k<3;k++){
-    if(k){for(let s=k*8;s>0;s--){st(`Сервери зайняті, повтор через ${s} с…`);await new Promise(r=>setTimeout(r,1000))}}
-    const all=MIRRORS.map(()=>new AbortController());const to=setTimeout(()=>all.forEach(c=>c.abort()),90000);
-    try{const d=await Promise.any(MIRRORS.map((u,i)=>one(u,all[i],all)));clearTimeout(to);cache={key,data:d};idbPut(key,{ts:Date.now(),d});return d}catch(e){clearTimeout(to)}
-  }
-  throw new Error('Не вдалося завантажити дані доріг. '+errs.filter(x=>!/скасовано/.test(x)).slice(-3).join('; '));
+  const TL=.04,TN=.06,tiles=[];
+  for(let la=bb[0];la<bb[2]-1e-9;la+=TL)for(let lo=bb[1];lo<bb[3]-1e-9;lo+=TN)
+    tiles.push([la,lo,Math.min(la+TL,bb[2]),Math.min(lo+TN,bb[3])].map(x=>+x.toFixed(3)));
+  const errs=[],els=new Map();let done=0;
+  const prog=()=>st(`Завантажую дороги: ${done}/${tiles.length} частин…`);prog();
+  const q=t=>`[out:json][timeout:60];way["highway"~"^(${Object.keys(SPEED).join('|')})$"]["access"!~"^(no|private)$"]["motor_vehicle"!~"^(no|private)$"](${t.join(',')});out body qt;>;out skel qt;`;
+  const one=async(u,t)=>{const ctl=new AbortController(),to=setTimeout(()=>ctl.abort(),45000),h=new URL(u).host;
+    try{const r=await fetch(u,{method:'POST',body:'data='+encodeURIComponent(q(t)),headers:{'Content-Type':'application/x-www-form-urlencoded'},signal:ctl.signal});
+      if(!r.ok){errs.push(h+': '+r.status);throw 0}
+      const d=await r.json();if(!d.elements){errs.push(h+': порожня відповідь');throw 0}
+      if(d.remark&&/error|timed out/i.test(d.remark)){errs.push(h+': '+d.remark.slice(0,60));throw 0}
+      return d}
+    catch(e){if(e&&e.name==='AbortError')errs.push(h+': не відповів за 45 с');else if(e&&e.name==='TypeError')errs.push(h+': немає зв\'язку');throw e}
+    finally{clearTimeout(to)}};
+  const getTile=async(t,i)=>{const tk='t:'+t.join();
+    const saved=await idbGet(tk);if(saved&&Date.now()-saved.ts<7*864e5)return saved.d;
+    for(let round=0;round<2;round++){
+      if(round)await new Promise(r=>setTimeout(r,4000));
+      for(let k=0;k<MIRRORS.length;k++){const u=MIRRORS[(i+k)%MIRRORS.length];
+        try{const d=await one(u,t);idbPut(tk,{ts:Date.now(),d});return d}catch(e){}}}
+    throw new Error('tile')};
+  // по 3 шматки одночасно, кожен на іншому сервері
+  let next=0,failed=0;
+  await Promise.all([0,1,2].map(async()=>{while(next<tiles.length){const i=next++;
+    try{const d=await getTile(tiles[i],i);for(const e of d.elements)els.set(e.type[0]+e.id,e)}catch(e){failed++}
+    done++;prog()}}));
+  if(failed){const uniq=[...new Set(errs)].slice(-4);
+    throw new Error(`Не вдалося завантажити ${failed} з ${tiles.length} частин району. `+uniq.join('; '))}
+  const data={elements:[...els.values()]};cache={key,data};return data;
 }
 const R=6371000,rad=x=>x*Math.PI/180;
 // Маршрут: суцільна лаймова лінія, зсунутий на 5 px вправо по ходу руху.
