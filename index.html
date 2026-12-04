@@ -565,14 +565,21 @@ function mv(t){let m;
   return{ic:'right',a:t,st:''}}
 const fmtD=m=>m<1000?Math.max(10,Math.round(m/10)*10)+' м':(m/1000).toFixed(1)+' км';
 function plate(ic,big,small){$('navbar').hidden=false;$('nvIc').className='nv-ic'+(ic==='fin'?' fin':'');$('nvIc').innerHTML=ICON[ic];$('nvD').textContent=big;$('nvS').textContent=small||''}
+// Екран не гасне під час навігації (Screen Wake Lock). Лок знімається, коли вкладка ховається, тож після
+// повернення просимо новий. Якщо браузер не вміє (iOS до 16.4) — підказка в шторці.
+let wake=null;
+async function wakeOn(){if(!nav||wake||document.visibilityState!=='visible')return;
+  try{wake=await navigator.wakeLock.request('screen');wake.addEventListener('release',()=>{wake=null})}
+  catch(e){if(nav&&!nav.seen)$('pkM').textContent='Екран може згаснути — вимкни автоблокування'}}
+function wakeOff(){if(wake){wake.release().catch(()=>{});wake=null}}
 function navStart(){if(!routePts||nav)return;
   if(!navigator.geolocation){st('Геолокація недоступна в цьому браузері');return}
   nav={rt:NV.prep(routePts,curSteps),prev:null,off:{n:0},car:null,seen:false,hd:0,box:[$('vD').textContent,$('vT').textContent]};
   root.classList.add('nav');plate('car','Шукаю GPS…',GPS_HINT);
   $('pkA').textContent=routed?routed.txt:'';$('pkM').textContent=GPS_HINT;$('pkM').classList.remove('on');
   peekSync();if(isM())setSheet('peek');
-  nav.watch=navigator.geolocation.watchPosition(onFix,onGeoErr,{enableHighAccuracy:true,maximumAge:0,timeout:20000})}
-function navStop(){if(!nav)return;navigator.geolocation.clearWatch(nav.watch);if(nav.car)nav.car.remove();setData('acc',EMPTY);
+  nav.watch=navigator.geolocation.watchPosition(onFix,onGeoErr,{enableHighAccuracy:true,maximumAge:0,timeout:20000});wakeOn()}
+function navStop(){if(!nav)return;navigator.geolocation.clearWatch(nav.watch);wakeOff();if(nav.car)nav.car.remove();setData('acc',EMPTY);
   $('vD').textContent=nav.box[0];$('vT').textContent=nav.box[1];nav=null;root.classList.remove('nav');$('navbar').hidden=true;peekSync()}
 function onGeoErr(e){if(!nav)return;
   if(e.code===1)plate('car','Немає доступу до геолокації','Дозволь геолокацію для цього сайту в налаштуваннях браузера');
@@ -603,7 +610,7 @@ function onFix(p){if(!nav)return;const c=p.coords,fix={ll:[c.latitude,c.longitud
     if(q.x<lft+W*.1||q.x>W*.9||q.y<Hh*.15||q.y>bot-40)focusPt(ll,map.getZoom())}}
 $('navB').onclick=$('nav2').onclick=()=>nav?navStop():navStart();
 // Після повернення на вкладку GPS міг стояти на паузі — кажемо про це, доки не прийде нова позиція
-document.addEventListener('visibilitychange',()=>{if(nav&&document.visibilityState==='visible')$('nvS').textContent='GPS був на паузі — оновлюю позицію'});
+document.addEventListener('visibilitychange',()=>{if(nav&&document.visibilityState==='visible'){$('nvS').textContent='GPS був на паузі — оновлюю позицію';wakeOn()}});
 
 // ── Нижня шторка (телефон вертикально) ──
 // V — видима висота шторки для кожного стану; рух лише через transform, без зміни висоти.
