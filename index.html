@@ -153,7 +153,9 @@ const parse=s=>{const p=s.split(',').map(Number);return p.length==2&&p.every(isF
 const found={a:null,b:null},LV=[49.84,24.03],BOX='49.65,23.70,50.05,24.40';
 const rx=t=>t.replace(/[\\.*+?^${}()|[\]"]/g,'\\$&');
 const withCity=q=>/львів|винник|lviv|,\s*\S+\s*$/i.test(q)?q:q+', Львів';
-async function jget(u,o){const r=await fetch(u,o);if(!r.ok)throw 0;return r.json()}
+// кожен запит пошуку має тайм-аут, щоб повільний сервіс не тримав увесь пошук
+async function jget(u,o={},ms=6000){const c=new AbortController(),t=setTimeout(()=>c.abort(),ms);
+  try{const r=await fetch(u,{...o,signal:c.signal});if(!r.ok)throw 0;return await r.json()}finally{clearTimeout(t)}}
 const srcPhoton=async q=>{const j=await jget('https://photon.komoot.io/api/?limit=6&lat='+LV[0]+'&lon='+LV[1]+'&q='+encodeURIComponent(q));
   return(j.features||[]).map(f=>{const p=f.properties,c=f.geometry.coordinates;
     return{ll:[c[1],c[0]],name:[p.name,p.street&&(p.street+(p.housenumber?' '+p.housenumber:'')),p.city||p.town||p.village||p.county].filter(Boolean).filter((x,i,a)=>a.indexOf(x)===i).join(', ')}})};
@@ -165,14 +167,17 @@ const srcOver=async q=>{
   const body=m?`nwr["addr:street"~"${rx(m[1].replace(/^(вул\.?|вулиця)\s*/i,'').trim())}",i]["addr:housenumber"~"^${rx(m[2])}$",i](${BOX});`
               :`nwr["name"~"${rx(core)}",i](${BOX});`;
   const qq=`[out:json][timeout:20];(${body});out center 6;`;
-  for(const u of MIRRORS){try{const j=await jget(u,{method:'POST',body:'data='+encodeURIComponent(qq),headers:{'Content-Type':'application/x-www-form-urlencoded'}});
+  for(const u of MIRRORS.slice(3,5)){try{const j=await jget(u,{method:'POST',body:'data='+encodeURIComponent(qq),headers:{'Content-Type':'application/x-www-form-urlencoded'}},8000);
     return(j.elements||[]).map(e=>{const t=e.tags||{},c=e.center||e;
       return{ll:[c.lat,c.lon],name:[t.name,t['addr:street']&&(t['addr:street']+' '+(t['addr:housenumber']||'')).trim(),t['addr:city']].filter(Boolean).join(', ')}})}catch(e){}}
   return[]};
 async function search(q){
-  const tries=[srcPhoton(q),srcNomi(withCity(q)),srcOver(q)];
+  // спершу швидкі геокодери; перевантажений Overpass — лише якщо вони нічого не знайшли
+  const tries=[srcPhoton(q),srcNomi(withCity(q))];
   if(withCity(q)!==q)tries.push(srcPhoton(withCity(q)));
-  const all=(await Promise.allSettled(tries)).flatMap(r=>r.status==='fulfilled'?r.value:[]).filter(x=>x.ll.every(isFinite));
+  let all=(await Promise.allSettled(tries)).flatMap(r=>r.status==='fulfilled'?r.value:[]);
+  if(!all.length)all=await srcOver(q).catch(()=>[]);
+  all=all.filter(x=>x.ll.every(isFinite));
   // ближчі до Львова — вище; дублікати в радіусі 60 м прибираємо
   const bk=x=>Math.floor(dist(x.ll,LV)/20000);all.sort((x,y)=>bk(x)-bk(y));
   const res=[];for(const r of all)if(r.name&&!res.some(o=>dist(o.ll,r.ll)<60))res.push(r);
