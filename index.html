@@ -6,6 +6,7 @@
 <title>Тільки праворуч</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200&icon_names=my_location">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto+Condensed:wght@400;500;700&family=Roboto+Mono:wght@400;500&display=swap">
 <style>
 /* VOICE: квиток-посадковий талон для поїздки «тільки праворуч»
@@ -41,6 +42,8 @@ textarea:focus{outline:none;border-bottom-color:var(--ink)}
 .acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:14px}
 .acts button{flex:1;font:500 13px var(--cond);background:#fff;color:var(--ink);border:1.5px solid rgba(0,0,0,.3);border-radius:8px;min-height:40px;cursor:pointer;padding:6px 8px}
 .acts button:hover{background:#f1f1f1}
+.acts .sq{flex:none;width:40px;padding:0;display:grid;place-items:center}
+.material-symbols-outlined{font-family:'Material Symbols Outlined';font-weight:normal;font-style:normal;font-size:22px;line-height:1;letter-spacing:normal;text-transform:none;white-space:nowrap;direction:ltr;-webkit-font-feature-settings:'liga';font-feature-settings:'liga';-webkit-font-smoothing:antialiased;font-variation-settings:'FILL' 0,'wght' 400,'GRAD' 0,'opsz' 24;overflow:hidden;width:22px}
 .perf{position:relative;margin:18px -20px 16px;border-top:2px dotted #aaa}
 
 #go{width:100%;min-height:52px;border:0;border-radius:8px;background:var(--ink);color:var(--lime);font:700 20px var(--cond);letter-spacing:.02em;cursor:pointer}
@@ -94,7 +97,7 @@ button:focus-visible,textarea:focus-visible{outline:2px solid var(--lime);outlin
     <div class="acts">
       <button id="pickA" type="button">Вибрати старт</button>
       <button id="pickB" type="button">Вибрати фініш</button>
-      <button id="geo" type="button">Я тут</button>
+      <button id="geo" type="button" class="sq" aria-label="Моє місцезнаходження як старт" title="Моє місцезнаходження"><span class="material-symbols-outlined" aria-hidden="true">my_location</span></button>
     </div>
     <div class="perf"></div>
     <button id="go" type="button"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="lab">Прокласти маршрут</span></button>
