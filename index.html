@@ -27,16 +27,14 @@ aside::-webkit-scrollbar{display:none}
 .rail svg{width:20px;height:20px;display:block}
 .rail .lbl{display:inline-flex;align-items:center;gap:6px;line-height:1}
 .rail .dot{flex:none}
-.od{display:grid;grid-template-columns:minmax(0,1fr) 78px minmax(0,1fr);gap:8px;margin-top:10px;align-items:start}
+.od{display:grid;grid-template-columns:minmax(0,1fr) 1px minmax(0,1fr);gap:16px;margin-top:10px;align-items:start}
 .fld{position:relative}
 textarea{width:100%;resize:none;border:0;border-bottom:1.5px solid #ddd;padding:2px 0 4px;font:500 22px/1.08 var(--cond);color:var(--ink);background:transparent;min-height:52px;overflow:hidden}
 textarea:focus{outline:none;border-bottom-color:var(--ink)}
 #b{text-align:right}
 .nm{font:400 11px/1.35 var(--mono);color:var(--mute);margin-top:6px;min-height:30px;overflow-wrap:anywhere}
 .fld.r .nm{text-align:right}
-.mid{display:grid;justify-items:center;gap:6px;padding-top:4px;text-align:center}
-.mid svg{width:18px;height:18px}
-.eta{font:500 13px var(--cond)}
+.mid{align-self:stretch;background:#ddd;margin:4px 0}
 .chip{background:var(--ink);color:#fff;border-radius:99px;font:400 10px var(--mono);padding:4px 8px;white-space:nowrap}
 .box{background:rgba(0,0,0,.05);border-radius:8px;padding:10px 12px;margin-top:14px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
 .box b{display:block;font:700 19px/1.15 var(--cond);white-space:nowrap}
@@ -84,10 +82,7 @@ button:focus-visible,textarea:focus-visible{outline:2px solid var(--lime);outlin
     </div>
     <div class="od">
       <div class="fld"><textarea id="a" rows="2" placeholder="Адреса або координати" autocomplete="off" spellcheck="false" aria-label="Звідки">На Нивах 11, Львів</textarea><div class="sug" id="sa"></div><div class="nm" id="na">Вулиця, номер, місто</div></div>
-      <div class="mid">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z" fill="#111"/></svg>
-        <span class="eta" id="eta">— хв</span>
-      </div>
+      <div class="mid" aria-hidden="true"></div>
       <div class="fld r"><textarea id="b" rows="2" placeholder="Адреса або координати" autocomplete="off" spellcheck="false" aria-label="Куди">Emily Resort, Винники</textarea><div class="sug" id="sb"></div><div class="nm" id="nb">Вулиця, номер, місто</div></div>
     </div>
     <div class="box">
@@ -352,7 +347,7 @@ async function run(){
     const pts=[g.N.get(g.E[p[0]].u),...p.map(e=>g.N.get(g.E[e].v))];
     routePts=pts;drawRoute();const as=document.querySelector('aside'),wide=innerWidth>600;map.fitBounds(L.latLngBounds(pts),wide?{paddingTopLeft:[as.offsetWidth+80,40],paddingBottomRight:[40,40]}:{paddingTopLeft:[20,Math.min(as.offsetHeight+24,innerHeight*.6)],paddingBottomRight:[20,20]});
     const r=describe(g,p),rights=r.steps.filter(x=>/^Праворуч|кільце/.test(x.txt)).length;
-    $('vD').textContent=km(r.total);$('vT').textContent='~'+Math.round(r.time/60)+' хв';$('eta').textContent='~'+Math.round(r.time/60)+' хв';$('vR').textContent=rights;
+    $('vD').textContent=km(r.total);$('vT').textContent='~'+Math.round(r.time/60)+' хв';$('vR').textContent=rights;
     $('steps').innerHTML='<ol>'+
       r.steps.map(x=>`<li>${x.d!=null?'Через '+km(x.d)+': ':''}${esc(x.txt)}</li>`).join('')+'</ol><p style="font-size:13px;color:#555">Дані OpenStreetMap. Заборони поворотів і ремонти не враховано, тож стеж за знаками.</p>';
     const nmA=pos('a')&&found.a&&found.a.q===$('a').value.trim()?found.a.name:'старт',nmB=found.b&&found.b.q===$('b').value.trim()?found.b.name:'фініш';
