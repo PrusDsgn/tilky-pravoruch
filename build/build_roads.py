@@ -56,7 +56,39 @@ def car_dirs(t):
         b = False
     elif o == '-1':
         f = False
+    one = o in ('yes', '1', 'true', '-1')
+    f = f and not lanes_closed(t, 'forward', 'backward', one)
+    b = b and not lanes_closed(t, 'backward', 'forward', one)
     return f, b
+
+
+def lanes_closed(t, d, other, oneway):
+    """Чи всі смуги в напрямку d — лише для громадського транспорту (легковику туди ніяк).
+
+    Напр. Шевченка біля Залізничної: lanes:backward=1, lanes:bus:backward=1 — назад лише автобусна смуга,
+    хоч oneway=yes ніхто не поставив. Кількість смуг у напрямку береться з lanes:d або lanes мінус lanes:other;
+    на односторонній — з lanes. Невідомо скільки — не вгадуємо.
+    """
+    def num(k):
+        try:
+            return int(t.get(k))
+        except (TypeError, ValueError):
+            return None
+    n = num(f'lanes:{d}')
+    if n is None:
+        total, rest = num('lanes'), num(f'lanes:{other}')
+        n = total - rest if total is not None and rest is not None else (total if oneway else None)
+    pt = (num(f'lanes:bus:{d}') or 0) + (num(f'lanes:psv:{d}') or 0)
+    if oneway:
+        pt += (num('lanes:bus') or 0) + (num('lanes:psv') or 0)
+    if n and pt >= n:
+        return True
+    # доступ по смугах (vehicle:lanes:backward=no|no…): закрита кожна смуга
+    for k in ACCESS:
+        v = t.get(f'{k}:lanes:{d}') or (t.get(f'{k}:lanes') if oneway else None)
+        if v and all(x in CLOSED for x in v.split('|')):
+            return True
+    return False
 
 
 class Roads(osmium.SimpleHandler):
