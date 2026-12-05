@@ -240,8 +240,9 @@ html:not(.m) .fab .zm,html:not(.m) #geo2{display:none}
 <div id="pickbar" role="status" hidden><div class="pin" id="pickP"><svg viewBox="-10 -10 20 20"><g fill="#111"><rect x="-1.7" y="-10" width="3.4" height="20"/><rect x="-1.7" y="-10" width="3.4" height="20" transform="rotate(60)"/><rect x="-1.7" y="-10" width="3.4" height="20" transform="rotate(-60)"/></g></svg></div><span class="t" id="pickT">Торкнись мапи</span><button type="button" id="pickX">Скасувати</button></div>
 <div id="safe" aria-hidden="true" style="position:fixed;left:0;top:0;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)"></div>
 <div id="map"></div>
-<script src="router.js"></script>
-<script src="nav.js"></script>
+<!-- ?v= — щоб після оновлення сайту браузер не взяв старий скрипт з кешу; міняти разом зі скриптами -->
+<script src="router.js?v=20261205-1"></script>
+<script src="nav.js?v=20261205-1"></script>
 <script type="module">
 // MapLibre 6 — лише ES-модуль; воркер підтягує сам (з іншого домену — через blob з import)
 import * as maplibregl from 'https://cdn.jsdelivr.net/npm/maplibre-gl@6.21.0/dist/maplibre-gl.mjs';
@@ -439,15 +440,20 @@ const REGION={bbox:[49.65,23.70,50.10,24.40],file:'data/roads-lviv.json',
   urls(){const u=[];if(/^https?:/.test(location.protocol))u.push(new URL(this.file,location.href).href);
     u.push('https://prusdsgn.github.io/tilky-pravoruch/'+this.file,'https://raw.githubusercontent.com/PrusDsgn/tilky-pravoruch/main/'+this.file);
     return[...new Set(u)]}};
-let regionP=null;
+let regionP=null,regionAt=0;
+// Вкладка довго лежала у фоні (на телефоні це звично) — наступне прокладання перевірить, чи не оновились дороги
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&!nav&&regionAt&&Date.now()-regionAt>36e5){regionP=null;regionAt=0}});
 function loadRegion(){
   if(!regionP)regionP=(async()=>{
-    for(const u of REGION.urls()){try{const r=await fetch(u);if(!r.ok)continue;return decodeRegion(await r.json())}catch(e){}}
+    // no-cache: браузер щоразу питає сервер, чи файл змінився (якщо ні — коротке 304, без завантаження)
+    for(const u of REGION.urls()){try{const r=await fetch(u,{cache:'no-cache'});if(!r.ok)continue;regionAt=Date.now();return decodeRegion(await r.json())}catch(e){}}
     return null})();
   return regionP;
 }
 const inRegion=(p,m=.01)=>p[0]>REGION.bbox[0]+m&&p[0]<REGION.bbox[2]-m&&p[1]>REGION.bbox[1]+m&&p[1]<REGION.bbox[3]-m;
-setTimeout(()=>{loadRegion().then(Rg=>{if(!busy&&Rg)st('Дороги Львова готові ('+Rg.generated.slice(0,10)+'). Пиши адресу або координати і натисни «Прокласти».')})},300);
+// дата й час збирання файлу доріг — щоб було видно, що дані свіжі
+const when=g=>new Date(g).toLocaleString('uk-UA',{day:'numeric',month:'long',hour:'2-digit',minute:'2-digit'});
+setTimeout(()=>{loadRegion().then(Rg=>{if(!busy&&Rg)st('Дороги Львова від '+when(Rg.generated)+'. Пиши адресу або координати і натисни «Прокласти».')})},300);
 // Запасний шлях поза Львовом: Overpass. Район маршруту ріжеться на невеликі шматки (~4×4 км). Маленькі запити рідше падають з 502/504,
 // кожен шматок пробує сервери по черзі, і кожен кешується окремо — сусідні маршрути беруть його з кешу.
 async function fetchOSM(bb){
