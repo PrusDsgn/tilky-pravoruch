@@ -1,0 +1,29 @@
+# Тимчасово: сирі теги OSM біля перехрестя Шевченка / Залізнична / Левандівська (автобусна смуга)
+name: diag
+on:
+  push:
+    branches: ['diag/bus-lane']
+jobs:
+  d:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - run: sudo apt-get update -q && sudo apt-get install -y -q osmium-tool
+      - run: curl -fsSL --retry 3 -o ua.pbf https://download.geofabrik.de/europe/ukraine-latest.osm.pbf
+      - name: дороги й заборони в рамці
+        run: |
+          osmium extract -b 23.9900,49.8460,24.0010,49.8515 --strategy complete_ways ua.pbf -o s.pbf
+          osmium tags-filter s.pbf w/highway r/type=restriction -o h.pbf
+          echo "=== ШЛЯХИ (id, теги) ==="
+          osmium cat h.pbf -f opl | grep '^w' | sed -E 's/ N.*$//'
+          echo "=== ЗАБОРОНИ ==="
+          osmium cat h.pbf -f opl | grep '^r'
+          echo "=== ГЕОМЕТРІЯ ==="
+          osmium export h.pbf -f geojsonseq --geometry-types=linestring -a type,id | sed -E 's/"properties":\{[^}]*"@id":"?([0-9]+)"?[^}]*\}/"id":\1/' | python3 -c "
+          import sys,json
+          for l in sys.stdin:
+              l=l.strip().lstrip('\x1e')
+              if not l: continue
+              f=json.loads(l);c=f['geometry']['coordinates'];p=f.get('properties',{})
+              print(p.get('@id',f.get('id')),p.get('name',''),p.get('highway',''),'%.5f,%.5f -> %.5f,%.5f'%(c[0][1],c[0][0],c[-1][1],c[-1][0]),len(c))
+          "
