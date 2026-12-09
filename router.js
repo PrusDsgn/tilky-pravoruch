@@ -8,7 +8,9 @@ function decodeRegion(z){
   const W=z.ways,ways=[];let p=0,prev=0;
   while(p<W.length){const c=W[p++],f=W[p++],nm=W[p++],k=W[p++],nodes=new Int32Array(k);
     for(let j=0;j<k;j++){prev+=W[p++];nodes[j]=prev}ways.push({c,f,nm,nodes})}
-  return{bbox:z.bbox,generated:z.generated,classes:z.classes,names:z.names,lat,lon,ways,rest:z.rest||[]};
+  // sig — вузли зі світлофорами (з v2 файлу; у старих файлах їх нема)
+  const sig=new Set();let q=0;for(const x of z.sig||[]){q+=x;sig.add(q)}
+  return{bbox:z.bbox,generated:z.generated,classes:z.classes,names:z.names,lat,lon,ways,rest:z.rest||[],sig};
 }
 // Вирізає з файлу лише дороги в районі маршруту — граф будується швидко і не їсть пам'ять телефона
 const subCache=new Map();
@@ -18,9 +20,9 @@ function regionSubset(Rg,bb){
   const els=[],used=new Set();
   Rg.ways.forEach((wy,id)=>{let hit=false;for(const i of wy.nodes)if(inb(i)){hit=true;break}
     if(!hit)return;const tags={highway:Rg.classes[wy.c]};
-    if(wy.f&1)tags.oneway='yes';else if(wy.f&2)tags.oneway='-1';if(wy.f&4)tags.junction='roundabout';if(wy.nm)tags.name=Rg.names[wy.nm-1];
+    if(wy.f&1)tags.oneway='yes';else if(wy.f&2)tags.oneway='-1';if(wy.f&4)tags.junction='roundabout';if(wy.f&8)tags.cobble='yes';if(wy.nm)tags.name=Rg.names[wy.nm-1];
     els.push({type:'way',id,tags,nodes:Array.from(wy.nodes)});for(const i of wy.nodes)used.add(i)});
-  for(const i of used)els.push({type:'node',id:i,lat:Rg.lat[i],lon:Rg.lon[i]});
+  for(const i of used){const nd={type:'node',id:i,lat:Rg.lat[i],lon:Rg.lon[i]};if(Rg.sig&&Rg.sig.has(i))nd.sig=true;els.push(nd)}
   const inSub=new Set(els.filter(e=>e.type==='way').map(e=>e.id)),rs=[];
   for(let k=0;k<Rg.rest.length;k+=4)if(inSub.has(Rg.rest[k])&&inSub.has(Rg.rest[k+2]))rs.push(Rg.rest.slice(k,k+4));
   const d={elements:els,restrictions:rs};subCache.clear();subCache.set(key,d);return d;
@@ -30,7 +32,7 @@ function dist(a,b){const dl=rad(b[0]-a[0]),dn=rad(b[1]-a[1]);const h=Math.sin(dl
 function bear(a,b){const y=Math.sin(rad(b[1]-a[1]))*Math.cos(rad(b[0])),x=Math.cos(rad(a[0]))*Math.sin(rad(b[0]))-Math.sin(rad(a[0]))*Math.cos(rad(b[0]))*Math.cos(rad(b[1]-a[1]));return(Math.atan2(y,x)*180/Math.PI+360)%360}
 const norm=d=>((d+540)%360)-180;
 function build(d){
-  const N=new Map();for(const e of d.elements)if(e.type==='node')N.set(e.id,[e.lat,e.lon]);
+  const N=new Map(),SIG=new Set();for(const e of d.elements)if(e.type==='node'){N.set(e.id,[e.lat,e.lon]);if(e.sig)SIG.add(e.id)}
   const E=[],out=new Map(),nb=new Map();
   // bi — напрямок в'їзду в перехрестя, bo — напрямок виїзду; обидва усереднені на ~25 м,
   // щоб короткі шматочки дороги біля перехрестя не "ховали" лівий поворот
@@ -51,7 +53,7 @@ function build(d){
   const D=new Map();for(const[k,s]of nb)D.set(k,s.size);
   // заборони поворотів: ключ «дорога звідки|вузол» → заборонені (no) або єдино дозволені (only) дороги «куди»
   const RS=new Map();for(const[fr,via,to,only]of d.restrictions||[]){const k=fr+'|'+via;if(!RS.has(k))RS.set(k,{no:new Set(),only:new Set()});RS.get(k)[only?'only':'no'].add(to)}
-  return{N,E,out,deg:id=>D.get(id)||0,RS};
+  return{N,E,out,deg:id=>D.get(id)||0,RS,SIG};
 }
 function nearestK(g,p,k){const a=[];for(const id of g.out.keys())a.push([dist(p,g.N.get(id)),id]);a.sort((x,y)=>x[0]-y[0]);return a.slice(0,k).map(x=>x[1])}
 function nearest(g,p){let best=null,bd=1e18;for(const id of g.out.keys()){const d=dist(p,g.N.get(id));if(d<bd){bd=d;best=id}}return best}
@@ -63,14 +65,29 @@ function follows(g,E1,E2,dl){
   for(const f of g.out.get(E1.v)||[]){const X=g.E[f];if(X===E2||X.v===E1.u)continue;
     if(Math.abs(norm(X.bo-E1.bi))<Math.abs(dl)+20)return false}
   return true}
+// «Дорога для сну»: ціна ребра — час × множник заторів + штрафи (секунди). Штраф — не заборона: до точки на бруківці доїдемо.
+const SLEEP_CONST={COBBLE_BASE:300,COBBLE_PER_M:2,SIGNAL:45,MINOR:0.5,CENTER:0.5,CENTER_R:2500};
+const COBBLE=new Set(['sett','cobblestone','unhewn_cobblestone']),MINOR=new Set(['residential','living_street','unclassified']),CENTER=[49.8419,24.0315];
+function sleepPen(g,e,sl){const E=g.E[e],tg=E.w.tags,C=SLEEP_CONST;let p=0;
+  if(tg.cobble==='yes'||COBBLE.has(tg.surface))p+=C.COBBLE_BASE+C.COBBLE_PER_M*E.len;
+  if(g.SIG&&g.SIG.has(E.u))p+=C.SIGNAL;
+  if(MINOR.has(tg.highway))p+=C.MINOR*E.t;
+  // без даних про корки центр вважаємо заторним
+  if(sl&&sl.center&&dist(g.N.get(E.u),CENTER)<C.CENTER_R)p+=C.CENTER*E.t;
+  return p}
+// s — список вузлів старту або {edge:e}: авто вже на ребрі e, маршрут починається з нього (без розвороту).
+// o.sleep={jam,center} — режим сну: без правила лівих, розворот і поворот гостріше 155° на перехресті заборонені.
 function route(g,s,t,o={lim:-25,ways:false}){
   const n=g.E.length,cost=new Float64Array(n).fill(Infinity),prev=new Int32Array(n).fill(-1),H=[];
   const push=(c,e)=>{H.push([c,e]);let i=H.length-1;while(i>0){const p=(i-1)>>1;if(H[p][0]<=H[i][0])break;[H[p],H[i]]=[H[i],H[p]];i=p}};
   const pop=()=>{const top=H[0],last=H.pop();if(H.length){H[0]=last;let i=0;for(;;){const l=2*i+1,r=l+1;let m=i;if(l<H.length&&H[l][0]<H[m][0])m=l;if(r<H.length&&H[r][0]<H[m][0])m=r;if(m===i)break;[H[m],H[i]]=[H[i],H[m]];i=m}}return top};
   // A*: оцінка часу до фінішу по прямій на 90 км/год — шукає в бік цілі, а не на всі боки
   // s і t можуть бути списками найближчих вузлів: один пошук замість перебору всіх пар
-  const SL=[].concat(s),TS=new Set([].concat(t)),T=g.N.get([...TS][0]),hc=new Map(),h=v=>{let x=hc.get(v);if(x===undefined){x=dist(g.N.get(v),T)/25;hc.set(v,x)}return x};
-  for(const s0 of SL)for(const e of g.out.get(s0)||[]){if(g.E[e].t<cost[e]){cost[e]=g.E[e].t;push(cost[e]+h(g.E[e].v),e)}}
+  const TS=new Set([].concat(t)),T=g.N.get([...TS][0]),hc=new Map(),h=v=>{let x=hc.get(v);if(x===undefined){x=dist(g.N.get(v),T)/25;hc.set(v,x)}return x};
+  // множник заторів не менше 1, штрафи не від'ємні — оцінка A* лишається чесною
+  const sl=o.sleep,jam=sl&&sl.jam,ec=sl?e=>g.E[e].t*Math.max(1,(jam&&jam[e])||1)+sleepPen(g,e,sl):e=>g.E[e].t;
+  if(s&&s.edge!==undefined){cost[s.edge]=0;push(h(g.E[s.edge].v),s.edge)}
+  else for(const s0 of [].concat(s))for(const e of g.out.get(s0)||[]){const c0=ec(e);if(c0<cost[e]){cost[e]=c0;push(c0+h(g.E[e].v),e)}}
   while(H.length){const[f0,e]=pop();const c=cost[e];if(f0>c+h(g.E[e].v)+1e-9)continue;const E1=g.E[e];
     if(TS.has(E1.v)){const p=[];for(let x=e;x>=0;x=prev[x])p.push(x);return p.reverse()}
     const junction=g.deg(E1.v)>2;
@@ -81,8 +98,9 @@ function route(g,s,t,o={lim:-25,ways:false}){
       const ring=E1.w.tags.junction==='roundabout'&&E2.w.tags.junction==='roundabout';
       // правило діє на перехрестях і там, де одна дорога переходить в іншу
       // o.left — режим «найменше лівих»: лівий поворот не заборонений, а коштує стільки секунд (більше за будь-який об'їзд)
-      if((junction||(o.ways&&E1.w!==E2.w))&&!ring){if(dl>155)continue;if(dl<o.lim&&!follows(g,E1,E2,dl)){if(!o.left)continue;pen=o.left}else if(dl>35)pen=8}
-      const nc=c+E2.t+pen;if(nc<cost[f]){cost[f]=nc;prev[f]=e;push(nc+h(E2.v),f)}}}
+      if(sl){if(junction&&!ring&&Math.abs(dl)>155)continue}
+      else if((junction||(o.ways&&E1.w!==E2.w))&&!ring){if(dl>155)continue;if(dl<o.lim&&!follows(g,E1,E2,dl)){if(!o.left)continue;pen=o.left}else if(dl>35)pen=8}
+      const nc=c+ec(f)+pen;if(nc<cost[f]){cost[f]=nc;prev[f]=e;push(nc+h(E2.v),f)}}}
   return null;
 }
 function describe(g,path,lim=-35){
@@ -116,11 +134,20 @@ function solve(g,a,b,modes=MODES){const SS=nearestK(g,a,3),TT=nearestK(g,b,3);
 const graphs=new WeakMap();const graphOf=d=>{let g=graphs.get(d);if(!g){g=build(d);graphs.set(d,g)}return g};
 // Якщо в рамці шляху нема (обрізані краї дають штучні тупики, а об'їзд праворуч буває довгим) — шукаємо на всьому файлі.
 let whole=null;
+function wholeOf(Rg){if(!whole||whole.Rg!==Rg){const d=regionSubset(Rg,Rg.bbox);whole={Rg,d,g:graphOf(d)}}return whole}
 // view — дороги навколо точок для сірої підкладки на мапі (увесь файл малювати на телефоні задорого)
 // Порядок: без лівих у рамці → без лівих на всьому файлі → найменше лівих на всьому файлі.
 function planRegion(Rg,a,b){const view=regionSubset(Rg,bboxOf(a,b));let d=view,g=graphOf(d),r=solve(g,a,b,STRICT);
-  if(!r.p){if(!whole||whole.Rg!==Rg)whole={Rg,d:regionSubset(Rg,Rg.bbox)};d=whole.d;g=graphOf(d);r=solve(g,a,b,STRICT);
+  if(!r.p){({d,g}=wholeOf(Rg));r=solve(g,a,b,STRICT);
     if(!r.p)r=solve(g,a,b,LEFT)}
   return{d,g,view,...r}}
-return{SPEED,R,rad,dist,bear,norm,decodeRegion,regionSubset,build,nearestK,nearest,route,describe,MODES,bboxOf,solve,graphOf,planRegion};
+// Ребро під авто: найближче до 30 м; з відомим курсом — лише в напрямку руху (±60°)
+function edgeNear(g,ll,hd){const kx=Math.cos(rad(ll[0]))*111320,ky=111320;let best=-1,bd=30.0001;
+  for(let e=0;e<g.E.length;e++){const E=g.E[e],A=g.N.get(E.u),B=g.N.get(E.v);
+    const ax=(A[1]-ll[1])*kx,ay=(A[0]-ll[0])*ky,bx=(B[1]-ll[1])*kx,by=(B[0]-ll[0])*ky;
+    if((ax>bd&&bx>bd)||(ax<-bd&&bx<-bd)||(ay>bd&&by>bd)||(ay<-bd&&by<-bd))continue;
+    const dx=bx-ax,dy=by-ay,L=dx*dx+dy*dy,k=L?Math.max(0,Math.min(1,-(ax*dx+ay*dy)/L)):0,d=Math.hypot(ax+dx*k,ay+dy*k);
+    if(d>=bd)continue;if(hd!=null&&Math.abs(norm(bear(A,B)-hd))>60)continue;best=e;bd=d}
+  return best}
+return{SPEED,R,rad,dist,bear,norm,decodeRegion,regionSubset,build,nearestK,nearest,route,describe,MODES,bboxOf,solve,graphOf,planRegion,wholeOf,sleepPen,SLEEP_CONST,edgeNear};
 });

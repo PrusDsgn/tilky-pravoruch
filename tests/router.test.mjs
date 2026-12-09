@@ -90,3 +90,89 @@ test('Львів: фініш у «кишені» (з Зеленої на Сем�
   assert.ok(r.mode.left, 'режим «найменше лівих»');
   assert.ok(describe(r.g, r.p, r.mode.lim).steps.some(s => s.left));
 });
+
+// ── «Дорога для сну»: інша ціна дороги, без правила лівих, старт з ребра ──
+const {edgeNear, sleepPen, SLEEP_CONST, wholeOf, regionSubset} = Router;
+const edgeOf = (g, u, v) => g.E.findIndex(E => E.u === u && E.v === v);
+// 1 → 2 напряму 300 м або в обхід через 3 і 4 (~516 м, у 1.7 раза довше)
+const twoWays = short => graph({1: [0, 0], 2: [0, 300], 3: [150, 50], 4: [150, 250]},
+  [[[1, 2], {name: 'Коротка', ...short}], [[1, 3, 4, 2], {name: 'Обхід'}]]);
+
+test('сон: лівий поворот дозволено', () => {
+  const g = graph({1: [0, 0], 2: [0, 200], 3: [-200, 200], 4: [200, 200]},
+    [[[1, 2], {name: 'Ніжка'}], [[3, 2, 4], {name: 'Поперечна'}]]);
+  assert.equal(go(g, 1, 3), null, 'у звичайному режимі — ні');
+  assert.ok(route(g, [1], [3], {sleep: {}}), 'у режимі сну — так');
+});
+
+test('сон: розворот на перехресті (гостріше 155°) заборонено — їдемо в об\'їзд', () => {
+  // з 2 на 3 — майже назад (~172° ліворуч); об'їзд 2 → 4 → 5 → 6 → 3 без розворотів
+  const g = graph({1: [0, 0], 2: [0, 200], 3: [-30, 0], 4: [0, 400], 5: [-200, 400], 6: [-200, 0]},
+    [[[1, 2, 4], {name: 'Пряма'}], [[2, 3], {name: 'Гостра'}], [[4, 5, 6, 3], {name: 'Петля'}]]);
+  const p = route(g, [1], [3], {sleep: {}});
+  assert.ok(p, 'маршрут має знайтись');
+  assert.ok(!p.includes(edgeOf(g, 2, 3)), 'без різкого розвороту з 2 на 3');
+});
+
+test('сон: оминає бруківку, якщо є об\'їзд до ~3× довший', () => {
+  const g = twoWays({surface: 'sett'}), p = route(g, [1], [2], {sleep: {}});
+  assert.ok(p && !p.includes(edgeOf(g, 1, 2)), 'обрано обхід');
+  const g2 = twoWays({cobble: 'yes'}), p2 = route(g2, [1], [2], {sleep: {}});
+  assert.ok(p2 && !p2.includes(edgeOf(g2, 1, 2)), 'прапорець з файлу доріг теж працює');
+});
+
+test('сон: до точки на бруківці доїжджаємо', () => {
+  const g = graph({1: [0, 0], 2: [0, 200], 3: [0, 400]}, [[[1, 2], {}], [[2, 3], {surface: 'sett'}]]);
+  assert.ok(route(g, [1], [3], {sleep: {}}));
+});
+
+test('сон: множник заторів', () => {
+  const g = twoWays({}), jam = new Float32Array(g.E.length);
+  assert.ok(route(g, [1], [2], {sleep: {jam}}).includes(edgeOf(g, 1, 2)), 'без корків — напряму');
+  jam[edgeOf(g, 1, 2)] = 5;
+  assert.ok(!route(g, [1], [2], {sleep: {jam}}).includes(edgeOf(g, 1, 2)), 'з корком — в обхід');
+});
+
+test('старт з ребра без розвороту', () => {
+  // авто на 2 → 3 (північ); фініш позаду в 1; об'їзд 3 → 5 → 6 → 1
+  const g = graph({1: [0, 0], 2: [0, 200], 3: [0, 400], 4: [0, 600], 5: [200, 400], 6: [200, 0]},
+    [[[1, 2, 3, 4], {name: 'Пряма'}], [[3, 5, 6, 1], {name: 'Об\'їзд'}]]);
+  const e = edgeOf(g, 2, 3), p = route(g, {edge: e}, [1], {sleep: {}});
+  assert.ok(p, 'маршрут має знайтись');
+  assert.equal(p[0], e, 'починається з поточного ребра');
+  assert.ok(!p.includes(edgeOf(g, 3, 2)), 'без розвороту');
+  assert.ok(route(g, {edge: e}, [1], MODES[0]), 'старт з ребра працює і у звичайному режимі');
+});
+
+test('edgeNear: ребро під авто з урахуванням курсу', () => {
+  const g = graph({1: [0, 0], 2: [0, 200]}, [[[1, 2], {}]]), ll = at(8, 100);
+  assert.equal(edgeNear(g, ll, 0), edgeOf(g, 1, 2));
+  assert.equal(edgeNear(g, ll, 180), edgeOf(g, 2, 1));
+  assert.ok(edgeNear(g, ll, null) >= 0, 'без курсу — будь-яке з двох');
+  assert.equal(edgeNear(g, ll, 90), -1, 'курс поперек дороги — нема');
+  assert.equal(edgeNear(g, at(50, 100), 0), -1, 'за 50 м — нема');
+});
+
+test('sleepPen: бруківка, світлофор, дрібна вулиця, центр без даних про корки', () => {
+  const C = SLEEP_CONST;
+  assert.deepEqual(C, {COBBLE_BASE: 300, COBBLE_PER_M: 2, SIGNAL: 45, MINOR: 0.5, CENTER: 0.5, CENTER_R: 2500});
+  const els = [{type: 'node', id: 1, lat: 49.84, lon: 24.03, sig: true}, {type: 'node', id: 2, lat: 49.84 + 200 / 111320, lon: 24.03},
+    {type: 'node', id: 3, lat: 49.84 + 400 / 111320, lon: 24.03}];
+  els.push({type: 'way', id: 0, tags: {highway: 'primary', cobble: 'yes'}, nodes: [1, 2]}, {type: 'way', id: 1, tags: {highway: 'residential'}, nodes: [2, 3]});
+  const g = build({elements: els}), a = edgeOf(g, 1, 2), b = edgeOf(g, 2, 3), A = g.E[a], B = g.E[b];
+  assert.ok(g.SIG.has(1) && !g.SIG.has(2));
+  near(sleepPen(g, a, {}), C.COBBLE_BASE + C.COBBLE_PER_M * A.len + C.SIGNAL);
+  near(sleepPen(g, b, {}), C.MINOR * B.t);
+  near(sleepPen(g, b, {center: true}), (C.MINOR + C.CENTER) * B.t, 'біля центру (49.8419, 24.0315)');
+  near(sleepPen(g, edgeOf(g, 2, 1), {}), C.COBBLE_BASE + C.COBBLE_PER_M * A.len, 'світлофор лише на початку ребра');
+});
+function near(a, b, m) { assert.ok(Math.abs(a - b) < 1e-6, `${m || ''} ${a} ≠ ${b}`); }
+
+test('Львів: світлофори й бруківка доходять до графа', () => {
+  assert.ok(Rg.sig instanceof Set && Rg.sig.size > 100, 'світлофори у файлі');
+  const {d, g} = wholeOf(Rg);
+  assert.equal(wholeOf(Rg).g, g, 'граф усього файлу кешується');
+  assert.ok(g.SIG.size > 100);
+  assert.ok(d.elements.some(e => e.type === 'way' && e.tags.cobble === 'yes'), 'бруківка в тегах');
+  assert.ok(regionSubset(Rg, [49.83, 24.01, 49.85, 24.05]).elements.some(e => e.type === 'node' && e.sig), 'світлофори в рамці центру');
+});
