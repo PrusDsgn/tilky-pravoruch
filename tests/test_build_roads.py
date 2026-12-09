@@ -4,7 +4,7 @@ import sys
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'build'))
-from build_roads import car_dirs  # noqa: E402
+from build_roads import car_dirs, is_cobble  # noqa: E402
 
 
 class CarDirs(unittest.TestCase):
@@ -59,6 +59,18 @@ class CarDirs(unittest.TestCase):
 
     def test_reversyvna_ne_dlia_marshrutu(self):
         self.assertEqual(car_dirs({'oneway': 'reversible'}), (False, False))
+
+
+class Cobble(unittest.TestCase):
+    """Бруківка будить дитину — у режимі «Дорога для сну» її оминаємо."""
+
+    def test_brukivka(self):
+        for s in ('sett', 'cobblestone', 'unhewn_cobblestone'):
+            self.assertTrue(is_cobble({'surface': s}), s)
+
+    def test_ne_brukivka(self):
+        for t in ({'surface': 'paving_stones'}, {'surface': 'asphalt'}, {}):
+            self.assertFalse(is_cobble(t), t)
 
 
 if __name__ == '__main__':

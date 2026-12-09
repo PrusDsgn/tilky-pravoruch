@@ -31,6 +31,14 @@ ACCESS = ('access', 'vehicle', 'motor_vehicle', 'motorcar')   # від зага�
 SCALE = 100000
 
 
+# Бруківка будить дитину — у режимі «Дорога для сну» її оминаємо. Рівна плитка (paving_stones) — не бруківка.
+COBBLE = ('sett', 'cobblestone', 'unhewn_cobblestone')
+
+
+def is_cobble(t):
+    return t.get('surface') in COBBLE
+
+
 def car_dirs(t):
     """(вперед, назад): чи може легковик їхати шляхом у напрямку його точок і проти нього.
 
@@ -101,6 +109,11 @@ class Roads(osmium.SimpleHandler):
         self.via_way = []    # заборони поворотів через дорогу (не через вузол) — поки не враховуємо
         self.lanes = []      # шляхи зі смугами для громадського транспорту (bus:lanes, psv:lanes, …)
         self.names = {}      # OSM id → назва, для звіту
+        self.signals = set() # вузли зі світлофорами — у режимі «Дорога для сну» це зупинки
+
+    def node(self, n):
+        if n.tags.get('highway') == 'traffic_signals':
+            self.signals.add(n.id)
 
     def relation(self, r):
         t = r.tags
@@ -157,6 +170,8 @@ class Roads(osmium.SimpleHandler):
             flags |= 2
         if t.get('junction') in ('roundabout', 'circular'):
             flags |= 4
+        if is_cobble(t):
+            flags |= 8
         name = t.get('name') or t.get('ref') or ''
         pts = [(n.ref, n.location.lat, n.location.lon) for n in w.nodes if n.location.valid()]
         if len(pts) >= 2:
@@ -205,8 +220,11 @@ def build(src, dst, bbox):
             p = v
         return out
 
+    # світлофори — лише на вузлах, що лежать на дорогах файлу; індекси вузлів, відсортовані й дельта-кодовані
+    sig = sorted(idx[n] for n in r.signals if n in idx)
+
     data = {
-        'v': 1,
+        'v': 2,
         'generated': datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
         'source': '© OpenStreetMap contributors (ODbL), extract: Geofabrik',
         'bbox': bbox,
@@ -217,10 +235,12 @@ def build(src, dst, bbox):
         'lon': delta(lon),
         'ways': flat,
         'rest': rest,
+        'sig': delta(sig),
     }
     with open(dst, 'w', encoding='utf-8') as f:
         json.dump(data, f, ensure_ascii=False, separators=(',', ':'))
-    print(f'ways={len(r.ways)} nodes={len(lat)} names={len(names)} restrictions={len(rest)//4} -> {dst}')
+    print(f'ways={len(r.ways)} nodes={len(lat)} names={len(names)} restrictions={len(rest)//4} '
+          f'signals={len(sig)} cobble={sum(1 for w in r.ways if w[1] & 8)} -> {dst}')
     print(f'заборон поворотів через дорогу (не враховано): {len(r.via_way)}')
     for rid, kind, fr, to, via in r.via_way:
         print(f'  relation {rid}: {kind} з «{r.names.get(fr, fr)}» (way {fr}) через way {via} на «{r.names.get(to, to)}» (way {to})')
