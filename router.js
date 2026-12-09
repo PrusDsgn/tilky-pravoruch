@@ -36,7 +36,7 @@ function build(d){
   const E=[],out=new Map(),nb=new Map();
   // bi — напрямок в'їзду в перехрестя, bo — напрямок виїзду; обидва усереднені на ~25 м,
   // щоб короткі шматочки дороги біля перехрестя не "ховали" лівий поворот
-  const add=(u,v,w,len,bi,bo)=>{E.push({u,v,w,len,t:len/(SPEED[w.tags.highway]/3.6),bi,bo});
+  let vmax=0;const add=(u,v,w,len,bi,bo)=>{const sp=SPEED[w.tags.highway]/3.6;if(sp>vmax)vmax=sp;E.push({u,v,w,len,t:len/sp,bi,bo});
     if(!out.has(u))out.set(u,[]);out.get(u).push(E.length-1)};
   const S=25;
   for(const w of d.elements){if(w.type!=='way')continue;const t=w.tags,o=t.oneway;
@@ -53,7 +53,8 @@ function build(d){
   const D=new Map();for(const[k,s]of nb)D.set(k,s.size);
   // заборони поворотів: ключ «дорога звідки|вузол» → заборонені (no) або єдино дозволені (only) дороги «куди»
   const RS=new Map();for(const[fr,via,to,only]of d.restrictions||[]){const k=fr+'|'+via;if(!RS.has(k))RS.set(k,{no:new Set(),only:new Set()});RS.get(k)[only?'only':'no'].add(to)}
-  return{N,E,out,deg:id=>D.get(id)||0,RS,SIG};
+  // vmax — найбільша швидкість у графі (м/с): точніша оцінка A* для режиму сну
+  return{N,E,out,deg:id=>D.get(id)||0,RS,SIG,vmax};
 }
 function nearestK(g,p,k){const a=[];for(const id of g.out.keys())a.push([dist(p,g.N.get(id)),id]);a.sort((x,y)=>x[0]-y[0]);return a.slice(0,k).map(x=>x[1])}
 function nearest(g,p){let best=null,bd=1e18;for(const id of g.out.keys()){const d=dist(p,g.N.get(id));if(d<bd){bd=d;best=id}}return best}
@@ -68,8 +69,9 @@ function follows(g,E1,E2,dl){
 // «Дорога для сну»: ціна ребра — час × множник заторів + штрафи (секунди). Штраф — не заборона: до точки на бруківці доїдемо.
 const SLEEP_CONST={COBBLE_BASE:300,COBBLE_PER_M:2,SIGNAL:45,MINOR:0.5,CENTER:0.5,CENTER_R:2500};
 const COBBLE=new Set(['sett','cobblestone','unhewn_cobblestone']),MINOR=new Set(['residential','living_street','unclassified']),CENTER=[49.8419,24.0315];
+const isCobble=tg=>tg.cobble==='yes'||COBBLE.has(tg.surface);
 function sleepPen(g,e,sl){const E=g.E[e],tg=E.w.tags,C=SLEEP_CONST;let p=0;
-  if(tg.cobble==='yes'||COBBLE.has(tg.surface))p+=C.COBBLE_BASE+C.COBBLE_PER_M*E.len;
+  if(isCobble(tg))p+=C.COBBLE_BASE+C.COBBLE_PER_M*E.len;
   if(g.SIG&&g.SIG.has(E.u))p+=C.SIGNAL;
   if(MINOR.has(tg.highway))p+=C.MINOR*E.t;
   // без даних про корки центр вважаємо заторним
@@ -81,11 +83,12 @@ function route(g,s,t,o={lim:-25,ways:false}){
   const n=g.E.length,cost=new Float64Array(n).fill(Infinity),prev=new Int32Array(n).fill(-1),H=[];
   const push=(c,e)=>{H.push([c,e]);let i=H.length-1;while(i>0){const p=(i-1)>>1;if(H[p][0]<=H[i][0])break;[H[p],H[i]]=[H[i],H[p]];i=p}};
   const pop=()=>{const top=H[0],last=H.pop();if(H.length){H[0]=last;let i=0;for(;;){const l=2*i+1,r=l+1;let m=i;if(l<H.length&&H[l][0]<H[m][0])m=l;if(r<H.length&&H[r][0]<H[m][0])m=r;if(m===i)break;[H[m],H[i]]=[H[i],H[m]];i=m}}return top};
-  // A*: оцінка часу до фінішу по прямій на 90 км/год — шукає в бік цілі, а не на всі боки
+  // A*: оцінка часу до фінішу по прямій на 90 км/год (у режимі сну — на найбільшій швидкості графа) — шукає в бік цілі
   // s і t можуть бути списками найближчих вузлів: один пошук замість перебору всіх пар
-  const TS=new Set([].concat(t)),T=g.N.get([...TS][0]),hc=new Map(),h=v=>{let x=hc.get(v);if(x===undefined){x=dist(g.N.get(v),T)/25;hc.set(v,x)}return x};
   // множник заторів не менше 1, штрафи не від'ємні — оцінка A* лишається чесною
-  const sl=o.sleep,jam=sl&&sl.jam,ec=sl?e=>g.E[e].t*Math.max(1,(jam&&jam[e])||1)+sleepPen(g,e,sl):e=>g.E[e].t;
+  const sl=o.sleep,HV=sl&&g.vmax?g.vmax:25;
+  const TS=new Set([].concat(t)),T=g.N.get([...TS][0]),hc=new Map(),h=v=>{let x=hc.get(v);if(x===undefined){x=dist(g.N.get(v),T)/HV;hc.set(v,x)}return x};
+  const jam=sl&&sl.jam,ec=sl?e=>g.E[e].t*Math.max(1,(jam&&jam[e])||1)+sleepPen(g,e,sl):e=>g.E[e].t;
   if(s&&s.edge!==undefined){cost[s.edge]=0;push(h(g.E[s.edge].v),s.edge)}
   else for(const s0 of [].concat(s))for(const e of g.out.get(s0)||[]){const c0=ec(e);if(c0<cost[e]){cost[e]=c0;push(c0+h(g.E[e].v),e)}}
   while(H.length){const[f0,e]=pop();const c=cost[e];if(f0>c+h(g.E[e].v)+1e-9)continue;const E1=g.E[e];
@@ -149,5 +152,5 @@ function edgeNear(g,ll,hd){const kx=Math.cos(rad(ll[0]))*111320,ky=111320;let be
     const dx=bx-ax,dy=by-ay,L=dx*dx+dy*dy,k=L?Math.max(0,Math.min(1,-(ax*dx+ay*dy)/L)):0,d=Math.hypot(ax+dx*k,ay+dy*k);
     if(d>=bd)continue;if(hd!=null&&Math.abs(norm(bear(A,B)-hd))>60)continue;best=e;bd=d}
   return best}
-return{SPEED,R,rad,dist,bear,norm,decodeRegion,regionSubset,build,nearestK,nearest,route,describe,MODES,bboxOf,solve,graphOf,planRegion,wholeOf,sleepPen,SLEEP_CONST,edgeNear};
+return{SPEED,R,rad,dist,bear,norm,decodeRegion,regionSubset,build,nearestK,nearest,route,describe,MODES,bboxOf,solve,graphOf,planRegion,wholeOf,sleepPen,SLEEP_CONST,isCobble,edgeNear};
 });
